@@ -94,21 +94,174 @@
 //           \"theme\": \"responsive_design\",
 //           \"count\": 34,
 //           \"sentiment\": \"positive\",
-//           \"example_comments\": [\n//             \"Great at making responsive layouts\",\n//             \"Mobile-first approach works well\"\n//           ]\n//         },\n//         {\n//           \"theme\": \"simplicity\",\n//           \"count\": 28,\n//           \"sentiment\": \"positive\",\n//           \"example_comments\": [\"Clean and simple\"]\n//         },\n//         {\n//           \"theme\": \"improvement_suggestions\",\n//           \"count\": 15,\n//           \"sentiment\": \"neutral\",\n//           \"example_comments\": [\"Could use more components\"]\n//         }\n//       ],\n//       \"quality_by_model\": {\n//         \"gpt-5.6-luna\": {\n//           \"avg_rating\": 4.4,\n//           \"responses\": 150,\n//           \"response_rate\": 0.22\n//         },\n//         \"deepseek-v4-pro\": {\n//           \"avg_rating\": 4.1,\n//           \"responses\": 97,\n//           \"response_rate\": 0.15\n//         }\n//       },\n//       \"quality_by_device\": {\n//         \"desktop\": { \"avg_rating\": 4.3, \"responses\": 180 },\n//         \"mobile\": { \"avg_rating\": 4.1, \"responses\": 67 }\n//       },\n//       \"quality_by_style\": {\n//         \"modern\": { \"avg_rating\": 4.4, \"responses\": 145 },\n//         \"minimal\": { \"avg_rating\": 4.2, \"responses\": 102 }\n//       },\n//       \"trends\": {\n//         \"avg_rating_trend\": [4.1, 4.15, 4.2, 4.25],  // Last 4 weeks\n//         \"response_rate_trend\": [0.15, 0.16, 0.17, 0.18]\n//       },\n//       \"insights\": [\n//         \"Model A performs better on desktop (4.4 vs 4.1)\",\n//         \"Modern style rated higher than minimal (4.4 vs 4.2)\",\n//         \"Response rate increasing week-over-week\"\n//       ]\n//     }
+//           "example_comments": [
+//             "Great at making responsive layouts",
+//             "Mobile-first approach works well"
+//           ]
+//         },
+//         {
+//           "theme": "simplicity",
+//           "count": 28,
+//           "sentiment": "positive",
+//           "example_comments": ["Clean and simple"]
+//         },
+//         {
+//           "theme": "improvement_suggestions",
+//           "count": 15,
+//           "sentiment": "neutral",
+//           "example_comments": ["Could use more components"]
+//         }
+//       ],
+//       "quality_by_model": {
+//         "gpt-5.6-luna": {
+//           "avg_rating": 4.4,
+//           "responses": 150,
+//           "response_rate": 0.22
+//         },
+//         "deepseek-v4-pro": {
+//           "avg_rating": 4.1,
+//           "responses": 97,
+//           "response_rate": 0.15
+//         }
+//       },
+//       "quality_by_device": {
+//         "desktop": { "avg_rating": 4.3, "responses": 180 },
+//         "mobile": { "avg_rating": 4.1, "responses": 67 }
+//       },
+//       "quality_by_style": {
+//         "modern": { "avg_rating": 4.4, "responses": 145 },
+//         "minimal": { "avg_rating": 4.2, "responses": 102 }
+//       },
+//       "trends": {
+//         "avg_rating_trend": [4.1, 4.15, 4.2, 4.25],  // Last 4 weeks
+//         "response_rate_trend": [0.15, 0.16, 0.17, 0.18]
+//       },
+//       "insights": [
+//         "Model A performs better on desktop (4.4 vs 4.1)",
+//         "Modern style rated higher than minimal (4.4 vs 4.2)",
+//         "Response rate increasing week-over-week"
+//       ]
+//     }
 //
 // FEEDBACK COLLECTION STRATEGY:
 //   
 //   Feedback is optional, not forced:
-//     • After /generate/start completes, prompt user: \"Rate this generation?\"\n//     • User can close prompt without rating (still gets output)\n//     • Only rate if they have strong opinion (positive or negative)\n//   \n//   Why optional?
-//     • Required ratings → noise (users rate randomly to dismiss prompt)\n//     • Optional ratings → signal (only strong opinions collected)\n//     • Less frustration → higher long-term retention\n//   \n//   Data captured with each feedback:\n//     • rating (1-5 stars) — required if submitting\n//     • comment (text) — optional, for qualitative feedback\n//     • model_used (which model generated the wireframe)\n//     • device (desktop/mobile)\n//     • style (modern/minimal/etc.)\n//     • generation_time_ms (how fast was it?)\n//     • tokens_used (complexity indicator)\n//     • generation_successful (did output appear correct?)\n//   \n//   Why this data?\n//     • Correlate rating with model → find best performer\n//     • Correlate rating with device → identify mobile issues\n//     • Correlate rating with generation_time → speed important?\n//     • Correlate rating with tokens → complexity sweet spot?\n//
-// ANALYTICS USE CASES:\n//   \n//   Use Case 1: Model Selection\n//     Q: Which model should we default to?\n//     A: Compare avg_rating and response_rate by model\n//     → Choose model with highest avg_rating\n//   \n//   Use Case 2: Device Optimization\n//     Q: Are mobile users less satisfied?\n//     A: Compare quality_by_device\n//     → If mobile < desktop, prioritize mobile improvements\n//   \n//   Use Case 3: Style Preferences\n//     Q: Do users prefer modern or minimal?\n//     A: Compare quality_by_style\n//     → Increase weight of preferred style in prompting\n//   \n//   Use Case 4: Feature Prioritization\n//     Q: What should we build next?\n//     A: Analyze common_themes for improvement suggestions\n//     → Users request components → add component library\n//   \n//   Use Case 5: Quality Regression Detection\n//     Q: Did latest model update break quality?\n//     A: Monitor trends.avg_rating_trend\n//     → Alert on sudden drop\n//     → Correlate with deployment timestamps
+//     • After /generate/start completes, prompt user: "Rate this generation?"
+//     • User can close prompt without rating (still gets output)
+//     • Only rate if they have strong opinion (positive or negative)
+//   
+//   Why optional?
+//     • Required ratings → noise (users rate randomly to dismiss prompt)
+//     • Optional ratings → signal (only strong opinions collected)
+//     • Less frustration → higher long-term retention
+//   
+//   Data captured with each feedback:
+//     • rating (1-5 stars) — required if submitting
+//     • comment (text) — optional, for qualitative feedback
+//     • model_used (which model generated the wireframe)
+//     • device (desktop/mobile)
+//     • style (modern/minimal/etc.)
+//     • generation_time_ms (how fast was it?)
+//     • tokens_used (complexity indicator)
+//     • generation_successful (did output appear correct?)
+//   
+//   Why this data?
+//     • Correlate rating with model → find best performer
+//     • Correlate rating with device → identify mobile issues
+//     • Correlate rating with generation_time → speed important?
+//     • Correlate rating with tokens → complexity sweet spot?
 //
-// DATABASE SCHEMA:\n//   \n//   Collection: feedbacks\n//   Document:\n//     {\n//       _id: ObjectId,\n//       firebaseUid: \"user_123\",\n//       figmaUserId: \"figma_user_456\",\n//       plan: \"pro\" | \"free\",\n//       rating: 1-5 | null,\n//       comment: \"...\",\n//       model_used: \"gpt-5.6-luna\",\n//       generation_id: \"gen_123\",\n//       device: \"desktop\" | \"mobile\",\n//       style: \"modern\" | \"minimal\",\n//       prompt_length: 45,\n//       generation_time_ms: 12000,\n//       tokens_used: 1234,\n//       generation_successful: true,\n//       createdAt: ISODate(\"2024-01-15T12:34:56Z\"),\n//       updatedAt: ISODate(\"2024-01-15T12:34:56Z\")\n//     }\n//   \n//   Indexes:\n//     • Index on firebaseUid (lookup user's own feedback)\n//     • Index on model_used (aggregate by model)\n//     • Index on device (segment by device)\n//     • Index on style (segment by style)\n//     • Index on createdAt (time series analytics)\n//
-// MIDDLEWARE:\n//   \n//   Both routes require authMiddleware:\n//     • POST /submit: verify user identity, bind figmaUserId\n//     • GET /summary: verify user identity (access control)\n//   \n//   Note: /summary doesn't check for admin role (simplified)\n//   In production, should add role check: adminMiddleware before summary handler
+// ANALYTICS USE CASES:
+//   
+//   Use Case 1: Model Selection
+//     Q: Which model should we default to?
+//     A: Compare avg_rating and response_rate by model
+//     → Choose model with highest avg_rating
+//   
+//   Use Case 2: Device Optimization
+//     Q: Are mobile users less satisfied?
+//     A: Compare quality_by_device
+//     → If mobile < desktop, prioritize mobile improvements
+//   
+//   Use Case 3: Style Preferences
+//     Q: Do users prefer modern or minimal?
+//     A: Compare quality_by_style
+//     → Increase weight of preferred style in prompting
+//   
+//   Use Case 4: Feature Prioritization
+//     Q: What should we build next?
+//     A: Analyze common_themes for improvement suggestions
+//     → Users request components → add component library
+//   
+//   Use Case 5: Quality Regression Detection
+//     Q: Did latest model update break quality?
+//     A: Monitor trends.avg_rating_trend
+//     → Alert on sudden drop
+//     → Correlate with deployment timestamps
 //
-// PRIVACY & DATA RETENTION:\n//   \n//   Feedback is tied to user ID (not anonymous):\n//     • Allows user to view/edit their own feedback\n//     • Allows follow-up surveys (\"Thanks for 5-star!\", \"What went wrong?\")\n//   \n//   Retention policy:\n//     • Keep feedback indefinitely (source of truth for product)\n//     • Anonymize after 12 months (complies with data retention laws)\n//     • User can request deletion (GDPR right to be forgotten)\n//
-// ERROR HANDLING:\n//   \n//   Rating out of range (400):\n//     { error: \"bad_request\", message: \"Rating must be 1-5\" }\n//   \n//   Comment too long (400):\n//     { error: \"bad_request\", message: \"Comment cannot exceed 500 characters\" }\n//   \n//   Database error on submit (500):\n//     { error: \"internal_error\", message: \"Failed to save feedback\" }\n//   
-//   Database error on summary (500):\n//     { error: \"internal_error\", message: \"Failed to generate analytics\" }
+// DATABASE SCHEMA:
+//   
+//   Collection: feedbacks
+//   Document:
+//     {
+//       _id: ObjectId,
+//       firebaseUid: "user_123",
+//       figmaUserId: "figma_user_456",
+//       plan: "pro" | "free",
+//       rating: 1-5 | null,
+//       comment: "...",
+//       model_used: "gpt-5.6-luna",
+//       generation_id: "gen_123",
+//       device: "desktop" | "mobile",
+//       style: "modern" | "minimal",
+//       prompt_length: 45,
+//       generation_time_ms: 12000,
+//       tokens_used: 1234,
+//       generation_successful: true,
+//       createdAt: ISODate("2024-01-15T12:34:56Z"),
+//       updatedAt: ISODate("2024-01-15T12:34:56Z")
+//     }
+//   
+//   Indexes:
+//     • Index on firebaseUid (lookup user's own feedback)
+//     • Index on model_used (aggregate by model)
+//     • Index on device (segment by device)
+//     • Index on style (segment by style)
+//     • Index on createdAt (time series analytics)
+//
+// MIDDLEWARE:
+//   
+//   Both routes require authMiddleware:
+//     • POST /submit: verify user identity, bind figmaUserId
+//     • GET /summary: verify user identity (access control)
+//   
+//   Note: /summary doesn't check for admin role (simplified)
+//   In production, should add role check: adminMiddleware before summary handler
+//
+// PRIVACY & DATA RETENTION:
+//   
+//   Feedback is tied to user ID (not anonymous):
+//     • Allows user to view/edit their own feedback
+//     • Allows follow-up surveys ("Thanks for 5-star!", "What went wrong?")
+//   
+//   Retention policy:
+//     • Keep feedback indefinitely (source of truth for product)
+//     • Anonymize after 12 months (complies with data retention laws)
+//     • User can request deletion (GDPR right to be forgotten)
+//
+// ERROR HANDLING:
+//   
+//   Rating out of range (400):
+//     { error: "bad_request", message: "Rating must be 1-5" }
+//   
+//   Comment too long (400):
+//     { error: "bad_request", message: "Comment cannot exceed 500 characters" }
+//   
+//   Database error on submit (500):
+//     { error: "internal_error", message: "Failed to save feedback" }
+//   
+//   Database error on summary (500):
+//     { error: "internal_error", message: "Failed to generate analytics" }
 
 import { Router, Request, Response, NextFunction } from 'express';
 import { authMiddleware } from '../../middleware/auth.middleware';

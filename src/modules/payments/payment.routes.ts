@@ -72,14 +72,14 @@
 //     X-Figma-User-Id: figma_user_456
 //   
 //   Request body:
-//     { \"plan\": \"pro\" }  OR  {} (implied plan=pro)
+//     { "plan": "pro" }  OR  {} (implied plan=pro)
 //   
 //   Response (200 OK):
 //     {
-//       \"checkout_url\": \"https://checkout.dodo.com/session/sess_123...\",
-//       \"session_id\": \"sess_123\",
-//       \"expires_in\": 1800,
-//       \"error\": null
+//       "checkout_url": "https://checkout.dodo.com/session/sess_123...",
+//       "session_id": "sess_123",
+//       "expires_in": 1800,
+//       "error": null
 //     }
 //   
 //   ---
@@ -90,30 +90,30 @@
 //     X-Figma-User-Id: figma_user_456
 //   
 //   Request body:
-//     { \"credits\": 100 }  // from TOPUP_PACKS in constants.ts
+//     { "credits": 100 }  // from TOPUP_PACKS in constants.ts
 //   
 //   Response (200 OK):
 //     {
-//       \"checkout_url\": \"https://checkout.dodo.com/session/sess_456...\",
-//       \"session_id\": \"sess_456\",
-//       \"amount_usd\": 9.99,
-//       \"credits\": 100,
-//       \"error\": null
+//       "checkout_url": "https://checkout.dodo.com/session/sess_456...",
+//       "session_id": "sess_456",
+//       "amount_usd": 9.99,
+//       "credits": 100,
+//       "error": null
 //     }
 //
 // ERROR HANDLING:
 //   
 //   Checkout rate limit exceeded (429):
-//     { error: \"rate_limit_exceeded\", message: \"Too many checkout attempts...\" }
+//     { error: "rate_limit_exceeded", message: "Too many checkout attempts..." }
 //   
 //   Not pro user on /topup (403):
-//     { error: \"forbidden\", message: \"Only pro users can top-up credits...\" }
+//     { error: "forbidden", message: "Only pro users can top-up credits..." }
 //   
 //   Dodo API error (502):
-//     { error: \"checkout_failed\", message: \"Payment system unavailable...\" }
+//     { error: "checkout_failed", message: "Payment system unavailable..." }
 //   
 //   Invalid credits amount (400):
-//     { error: \"bad_request\", message: \"Credits must be 100, 500, or 1000\" }
+//     { error: "bad_request", message: "Credits must be 100, 500, or 1000" }
 //
 // CHECKOUT RATE LIMIT (Fix NEW-H-02):
 //   
@@ -136,8 +136,8 @@
 // WEBHOOK CONFIRMATION:
 //   
 //   After user completes payment in Dodo:
-//     1. Dodo calls POST /webhooks/dodo with event_type=\"subscription.update\" (plan)
-//                                  or event_type=\"payment.complete\" (topup)
+//     1. Dodo calls POST /webhooks/dodo with event_type="subscription.update" (plan)
+//                                  or event_type="payment.complete" (topup)
 //     2. webhook.controller.ts verifies signature (DODO_WEBHOOK_SECRET)
 //     3. Checks idempotency (eventId) via markEventProcessed()
 //     4. Processes event:
@@ -184,9 +184,9 @@
 //   
 //   Credit top-up (/topup):
 //     Pro users only, packages:
-//       100 credits = $2.99  (TOPUP_PACKS[0])
-//       500 credits = $9.99  (TOPUP_PACKS[1])
-//       1000 credits = $19.99 (TOPUP_PACKS[2])
+//       20 credits = $5  (TOPUP_PACKS[0])
+//       50 credits = $10  (TOPUP_PACKS[1])
+//       100 credits = $20 (TOPUP_PACKS[2])
 //     
 //     Prices set in constants.ts and synced with Dodo products
 //
@@ -207,6 +207,7 @@ import { initCheckoutHandler, topupCheckoutHandler } from './payment.controller'
 
 const router = Router();
 
+// ─── POST /api/checkout/init — Initiate Pro Plan Upgrade (Trigger C) ────────
 router.post(
   '/init',
   authMiddleware,
@@ -218,6 +219,7 @@ router.post(
   }
 );
 
+// ─── POST /api/checkout/topup — Initiate Credit Top-Up (Trigger D) ──────────
 router.post(
   '/topup',
   authMiddleware,

@@ -1,3 +1,16 @@
+// ═══════════════════════════════════════════════════════════════════════════════════════════════════════
+// ─── modules/feedback/feedback.types.ts — User Feedback Data Models & Types
+// ═══════════════════════════════════════════════════════════════════════════════════════════════════════
+//
+// PURPOSE:
+//   TypeScript interfaces and type definitions for user feedback collection and admin summaries.
+//
+// DATA STRUCTURES:
+//   • FeedbackCategory: Categorical classification of feedback submissions
+//   • FeedbackContext: Telemetry snapshot at time of feedback (model, prompt, style, platform)
+//   • FeedbackDoc: MongoDB persistence schema for "feedbacks" collection
+//   • FeedbackSubmitRequest: Client payload structure for POST /api/feedback/submit
+
 import { ObjectId } from 'mongodb';
 
 export type FeedbackCategory =

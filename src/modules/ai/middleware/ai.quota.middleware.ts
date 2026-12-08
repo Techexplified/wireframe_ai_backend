@@ -1,12 +1,19 @@
-// ─── modules/ai/middleware/ai.quota.middleware.ts ─────────────────────────────
+// ═══════════════════════════════════════════════════════════════════════════════════════════════════════
+// ─── modules/ai/middleware/ai.quota.middleware.ts — Daily Token Quota Enforcement
+// ═══════════════════════════════════════════════════════════════════════════════════════════════════════
 //
-// Daily token quota enforcement per user.
-// Tracked in MongoDB `daily_token_quotas` collection with UTC-day granularity.
-// Documents auto-expire after 2 days via TTL index.
+// PURPOSE:
+//   Enforces daily token usage limits per user to prevent runaway cost and API exhaustion.
+//   Evaluates cumulative tokens consumed in the current UTC day.
 //
-// Quotas per plan (matches DAILY_TOKEN_QUOTA in constants.ts):
-//   Free: 50,000 tokens / day
-//   Pro:  500,000 tokens / day
+// PLAN QUOTAS (from DAILY_TOKEN_QUOTA in constants.ts):
+//   • Free Plan: 50,000 tokens / UTC day
+//   • Pro Plan:  500,000 tokens / UTC day
+//
+// LIFECYCLE:
+//   • Check (pre-generation): Blocks request with 429 "daily_quota_exceeded" if limit reached
+//   • Record (post-generation): incrementDailyTokenUsage() asynchronously updates usage
+//   • Storage: MongoDB "daily_token_quotas" collection, auto-expires after 2 days via TTL index
 
 import { Request, Response, NextFunction } from 'express';
 import { getDailyQuotasCollection, DailyQuotaDoc } from '../../../config/database';

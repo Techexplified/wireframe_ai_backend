@@ -1,11 +1,19 @@
-// ─── modules/ai/middleware/ai.rate-limit.middleware.ts ────────────────────────
+// ═══════════════════════════════════════════════════════════════════════════════════════════════════════
+// ─── modules/ai/middleware/ai.rate-limit.middleware.ts — AI Generation Rate Limiter
+// ═══════════════════════════════════════════════════════════════════════════════════════════════════════
 //
-// Sliding-window rate limiter for AI generation requests.
-// Stored in MongoDB `generation_rate_limits` with compound index + TTL.
+// PURPOSE:
+//   Per-user sliding-window rate limiter for AI generation requests.
+//   Enforces pacing between consecutive calls to avoid overwhelming model APIs.
 //
-// Limits per plan (matches RATE_LIMIT_CONFIG in constants.ts):
-//   Free: 1 request / 30 seconds
-//   Pro:  3 requests / 10 seconds
+// PLAN CONFIGURATION (from RATE_LIMIT_CONFIG in constants.ts):
+//   • Free Plan: 1 request per 30 seconds
+//   • Pro Plan:  3 requests per 10 seconds
+//
+// STORAGE & PERFORMANCE:
+//   • Stored in MongoDB "generation_rate_limits" collection
+//   • Utilizes compound index: { figmaUserId: 1, requestedAt: -1 }
+//   • Auto-purged via TTL index on "requestedAt" field
 
 import { Request, Response, NextFunction } from 'express';
 import { getRateLimitsCollection } from '../../../config/database';

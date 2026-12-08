@@ -1,6 +1,18 @@
 // ═══════════════════════════════════════════════════════════════════════════════════════════════════════
 // ─── modules/auth/auth.controller.ts — Authentication & Handshake Controller
 // ═══════════════════════════════════════════════════════════════════════════════════════════════════════
+//
+// PURPOSE:
+//   Handles the zero-trust device handshake endpoint: POST /api/auth/session.
+//   Binds the user device secret with Figma User ID and issues cryptographic HMAC-SHA256 session tokens.
+//
+// WORKFLOW:
+//   1. Plugin UI initializes, checks local storage for clientSecret (or generates 32-byte crypto hex)
+//   2. Plugin sends POST /api/auth/session with { figmaUserId, clientSecret, name }
+//   3. Controller extracts and validates figmaUserId (max 128 chars) and clientSecret (min 8 chars)
+//   4. Controller extracts caller IP address for anti-Sybil protection
+//   5. Calls auth.service.registerOrVerifyDeviceSession() to verify/bind device and issue JWT
+//   6. Returns HTTP 200 OK with { token, planState }
 
 import { Request, Response } from 'express';
 import { registerOrVerifyDeviceSession } from './auth.service';

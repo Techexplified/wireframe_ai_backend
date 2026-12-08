@@ -2,7 +2,372 @@
 // ─── modules/webhooks/webhook.controller.ts — Dodo Payment Webhook Handlers
 // ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
 //
-// PURPOSE:\n//   HTTP handler for POST /webhooks/dodo\n//   Processes payment/subscription events from Dodo Payments\n//   Responsible for: updating user plan, credits, and subscription state\n//\n// WHY WEBHOOKS?\n//   \n//   Problem: payment happens on Dodo's servers (our server can't know immediately)\n//     • User fills checkout form on Dodo\n//     • Dodo processes payment (takes 2-5 seconds)\n//     • Browser redirects back to our success page\n//     • But: what if redirect fails? What if browser crashes?\n//     • Result: payment completed on Dodo, but our DB still thinks user is free\n//   \n//   Solution: webhooks as source of truth\n//     • Dodo sends: POST /webhooks/dodo with payment results\n//     • Dodo sends: multiple times if we don't acknowledge (at-least-once delivery)\n//     • We verify: signature (only accept from real Dodo)\n//     • We process: update user state in DB\n//     • We respond: 200 OK (\"got it, don't retry\")\n//     • Result: user's plan/credits updated, even if browser crashed\n//   \n//   Webhook events from Dodo:\n//     • subscription.update: plan upgraded, subscription renewed, days_left extended\n//     • payment.complete: top-up credits purchased\n//     • payment.failed: payment failed (card declined, no funds, etc.)\n//     • subscription.cancel: user canceled subscription\n//     • payment.refunded: user requested refund (rare, manual operation)\n//\n// IDEMPOTENCY (prevent double-processing):\n//   \n//   Problem: Dodo might send same webhook multiple times\n//     • Network issue: our 200 OK response lost, Dodo retries\n//     • Example: user pays, server returns 200, but network drops\n//     • Dodo receives: no 200 OK, assumes we didn't process\n//     • Dodo retries: same webhook 5 minutes later\n//     • If we process twice: user charged twice, subscription doubled\n//   \n//   Solution: idempotency key (eventId)\n//     • Every webhook has: msgId (Svix) or eventId (Dodo)\n//     • First time: mark event as 'processing' in DB\n//     • Process: update user state\n//     • Mark: 'completed' (status changed from 'processing')\n//     • If retry comes: check status='completed' → skip processing, return 200\n//     • Result: always idempotent (process once per unique eventId)\n//   \n//   Idempotency storage (processed_webhooks collection):\n//     • Document: { eventId, userId, status: 'processing'|'completed'|'failed', timestamp }\n//     • Index: unique on eventId (prevents duplicate inserts)\n//     • TTL: 30 days (auto-delete old events)\n//   \n//   At-most-once semantics:\n//     • After first processing: status='completed', event never re-processed\n//     • Even if 1000 retries: same result (idempotent)\n//\n// DODOWEBHOOKHANDLER FLOW:\n//   \n//   Step 1: Signature Verification (SEC-C-01)\n//     • Extract: webhook-signature, webhook-id, webhook-timestamp headers\n//     • Call: verifyWebhookSignature(rawBody, signature, meta)\n//     • If invalid: throw 403 Unauthorized (don't retry, real Dodo wouldn't send this)\n//     • If valid: proceed (this really came from Dodo)\n//   \n//   Step 2: Parse Payload\n//     • Extract: req.body (JSON parsed by Express middleware)\n//     • Fallback: if body empty, parse req.rawBody manually\n//     • Extract: eventType (\"subscription.update\", \"payment.complete\", etc.)\n//   \n//   Step 3: Extract EventId (idempotency key)\n//     • Try in order: msgId (Svix), event_id, id, data.event_id\n//     • Fallback: synthesize from payment_id or subscription_id + eventType\n//     • If none: log warning, still proceed (will retry on error)\n//   \n//   Step 4: Check Idempotency\n//     • Call: markEventProcessed(figmaUserId, eventId)\n//     • If true: new event, proceed\n//     • If false: duplicate, skip processing, return 200 OK\n//     • FSM transition: no status entry → insert status='processing'\n//   \n//   Step 5: Extract FigmaUserId (user identification)\n//     • Check: metadata.figmaUserId (most common)\n//     • Fallback: metadata.figma_user_id (old format)\n//     • Fallback: look up by customer email\n//     • If missing: log error, return 400 (can't identify user)\n//   \n//   Step 6: Route to Handler (based on eventType)\n//     • subscription.update → handleSubscriptionUpdate\n//     • payment.complete → handlePaymentComplete\n//     • payment.failed → handlePaymentFailed\n//     • subscription.cancel → handleSubscriptionCancel\n//     • payment.refunded → handlePaymentRefunded\n//     • Other → log warning, mark completed, return 200\n//   \n//   Step 7: Process Handler\n//     • Handler reads: payload, figmaUserId\n//     • Handler updates: users collection, maybe credits\n//     • Handler sets: plan, dodo_subscription_id, subscription_ends_at\n//   \n//   Step 8: Mark Completion\n//     • Call: completeEventProcessed(eventId)\n//     • Updates: status='processing' → 'completed'\n//     • Side effect: on retry, status='completed' → skip processing\n//   \n//   Step 9: Response\n//     • Return: 200 OK { success: true }\n//     • Dodo receives: 200, stops retrying\n//     • If error: return 500, Dodo keeps retrying (up to ~7 days)\n//\n// EVENT HANDLERS (route by eventType):\n//   \n//   1. handleSubscriptionUpdate (Trigger A + plan upgrade)\n//      • When: user upgrades to pro OR subscription auto-renews OR plan changes\n//      • Payload: {\n//          event_type: 'subscription.update',\n//          data: {\n//            subscription_id: 'sub_abc123',\n//            customer_id: 'cus_def456',\n//            plan: 'pro' | 'pro_annual',\n//            subscription_status: 'active',\n//            current_period_start: 1787149876,\n//            current_period_end: 1789828276,  // 30 days later\n//            metadata: { figmaUserId, planId: 'pro' }\n//          }\n//        }\n//      • Actions:\n//        a) Verify: subscription_status = 'active'\n//        b) Extract: planId from metadata or fallback\n//        c) Update: users collection\n//           { plan: 'pro',\n//             dodo_subscription_id: subscription_id,\n//             subscription_ends_at: current_period_end (as Date),\n//             subscription_cancelled: false,\n//             plan_credits: PLAN_CONFIG['pro'].monthly_credits (500k) }\n//        d) Return: { success: true }\n//      • Side effects:\n//        • User can now generate (pro features enabled)\n//        • Daily quota updated: 50k → 500k tokens/day\n//        • Rate limit updated: 1/30s → 3/10s\n//        • Budget cap updated: $0.10 → $0.80 per request\n//   \n//   2. handlePaymentComplete (Trigger D - top-up purchase)\n//      • When: user completed top-up checkout (one-time purchase)\n//      • Payload: {\n//          event_type: 'payment.complete',\n//          data: {\n//            payment_id: 'pay_xyz789',\n//            customer_id: 'cus_def456',\n//            amount_usd: 9.99,\n//            status: 'succeeded',\n//            metadata: { figmaUserId, packId: '500' }\n//          }\n//        }\n//      • Actions:\n//        a) Verify: status = 'succeeded'\n//        b) Extract: packId from metadata (\"100\"|\"500\"|\"1000\")\n//        c) Look up: TOPUP_PACKS[packId].credits (how many credits)\n//        d) Update: users collection\n//           { topup_credits: existing + credits }\n//        e) Log: payment details (amount, credits added)\n//        f) Return: { success: true }\n//      • Side effects:\n//        • User's credit balance increased\n//        • UI shows: \"You now have 550 topup credits!\"\n//        • Can generate again immediately\n//   \n//   3. handlePaymentFailed (error recovery)\n//      • When: payment failed (card declined, insufficient funds, etc.)\n//      • Payload: {\n//          event_type: 'payment.failed',\n//          data: {\n//            payment_id: 'pay_failed123',\n//            customer_id: 'cus_def456',\n//            error_code: 'card_declined',\n//            error_message: 'Your card was declined',\n//            metadata: { figmaUserId }\n//          }\n//        }\n//      • Actions:\n//        a) Extract: figmaUserId\n//        b) Log: failed payment details\n//        c) Update: users collection\n//           { last_payment_attempt: {\n//               timestamp: now,\n//               amount_usd: null,\n//               status: 'failed',\n//               error_code: error_code }\n//           }\n//        d) Return: { success: true }\n//      • Side effects:\n//        • User's plan/credits: unchanged\n//        • Dodo retries: ~7 days for recurring payments\n//        • For topup: user can try again (new checkout)\n//   \n//   4. handleSubscriptionCancel (Trigger B - downgrade)\n//      • When: user canceled subscription (or Dodo stopped charging)\n//      • Payload: {\n//          event_type: 'subscription.cancel',\n//          data: {\n//            subscription_id: 'sub_abc123',\n//            customer_id: 'cus_def456',\n//            canceled_at: 1787149876,\n//            cancel_reason: 'cancelled_by_customer',\n//            metadata: { figmaUserId }\n//          }\n//        }\n//      • Actions:\n//        a) Extract: figmaUserId, subscription_id\n//        b) Verify: matches user's dodo_subscription_id\n//        c) Update: users collection\n//           { subscription_cancelled: true }\n//        d) Return: { success: true }\n//      • Side effects:\n//        • User stays pro until subscription_ends_at\n//        • At subscription_ends_at: daily job downgrades to free\n//        • User can call POST /api/subscription/reactivate before then\n//   \n//   5. handlePaymentRefunded (rare, manual)\n//      • When: admin issued refund on Dodo dashboard\n//      • Payload: {\n//          event_type: 'payment.refunded',\n//          data: {\n//            payment_id: 'pay_refunded123',\n//            original_payment_id: 'pay_original456',\n//            refund_amount_usd: 9.99,\n//            metadata: { figmaUserId }\n//          }\n//        }\n//      • Actions:\n//        a) Log: refund details\n//        b) (Usually: manual credit adjustment needed)\n//        c) Return: { success: true }\n//      • Side effects:\n//        • Typically: admin also manually gives credits\n//        • Webhook just records: \"refund happened\"\n//\n// METADATA EXTRACTION (figmaUserId discovery):\n//   \n//   Dodo puts metadata in different places per event type:\n//     • subscription.update → data.subscription.metadata\n//     • payment.complete → data.payment.metadata\n//     • payment.failed → data.payment.metadata\n//     • subscription.cancel → data.subscription.metadata\n//   \n//   We merge all metadata locations into single object\n//   Then search for: figmaUserId, figma_user_id, client_reference_id\n//   Fallback: look up by customer email (slow, requires DB query)\n//   If still missing: return 400 (can't identify user)\n//   \n//   Why multiple locations?\n//     • Different Dodo API versions use different paths\n//     • Belt and suspenders: maximize compatibility\n//\n// EVENTID SYNTHESIS (idempotency key):\n//   \n//   Dodo should send msgId (Svix standard)\n//   But for backup, we synthesize from payment_id/subscription_id\n//   \n//   If msgId=msg_abc123:\n//     • Use msgId as eventId (guaranteed unique)\n//   Else if payment_id exists:\n//     • eventId = \"subscription.update_pay_xyz\" (combine type + payment_id)\n//     • Prevents: different events on same payment_id from colliding\n//   Else if subscription_id exists:\n//     • eventId = \"payment.complete_sub_abc\" (combine type + subscription_id)\n//   \n//   Why combine with eventType?\n//     • Example: payment_id=pay_123, but two events (payment.complete + payment.refunded)\n//     • Without type prefix: both use same eventId → second skipped as duplicate\n//     • With type prefix: \"payment.complete_pay_123\" vs \"payment.refunded_pay_123\" (different)\n//     • Both processed correctly\n//\n// FIXES APPLIED:\n//   \n//   PAY-M-01: eventId uses canonical data.payment_id with event type prefix\n//     • Issue: eventId fallback didn't prefix with type → different events same id\n//     • Fix: eventId = \"${eventType}_${data.payment_id}\" (includes type)\n//     • Location: line 95 (synthesized eventId computation)\n//   \n//   PAY-M-02: paymentType reads only metadata.paymentType (camelCase)\n//     • Issue: metadata had payment_type (snake_case) instead of paymentType (camelCase)\n//     • Fix: paymentType field in constants always camelCase\n//     • Location: metadata reading (line 148)\n//   \n//   PAY-H-02: Added handlers for payment.refunded and subscription.cancelled\n//     • Issue: webhooks with rare event types crashed (unhandled)\n//     • Fix: all event types routed (unknown → log + mark complete + return 200)\n//     • Location: switch statement (line 140+)\n//\n// ERROR HANDLING:\n//   \n//   Invalid signature:\n//     • Return: 403 Forbidden\n//     • Dodo: treats as permanent (no retry)\n//     • Why? If signature invalid: probably not from Dodo anyway\n//   \n//   Invalid JSON:\n//     • Return: 400 Bad Request\n//     • Dodo: treats as permanent (no retry)\n//     • Why? If malformed: we can't process anyway\n//   \n//   Missing figmaUserId:\n//     • Return: 400 Bad Request\n//     • Dodo: treats as permanent (no retry)\n//     • Why? Without user ID: can't update DB\n//   \n//   Idempotency check failed (DB error):\n//     • Return: 500 Internal Server Error\n//     • Dodo: retries (up to ~7 days)\n//     • Why? Temporary error (DB might recover)\n//   \n//   Handler failed (DB error during update):\n//     • Return: 500 Internal Server Error\n//     • Dodo: retries\n//     • Why? Temporary (DB might recover)\n//     • Side effect: if retried and succeeds: idempotency key prevents double-update\n//   \n//   Unknown event type:\n//     • Return: 200 OK (mark completed, don't retry)\n//     • Dodo: treats as success\n//     • Why? We don't handle it, but no error (just log it)\n//\n// PERFORMANCE & SCALING:\n//   \n//   Webhook latency (target <1 second):\n//     • Dodo retries for 7 days if we don't respond within ~10 seconds\n//     • Fast path: check idempotency (cache) → skip if duplicate\n//     • Normal path: idempotency check (DB) → process → mark complete\n//   \n//   High volume (1000+ webhooks/minute during sale/launch):\n//     • Idempotency key check: single DB lookup (indexed)\n//     • Mark processed: atomic insert (indexed)\n//     • Handler: 1-2 DB writes (users, payments collections)\n//     • Max throughput: ~100 webhooks/sec per instance\n//     • Firebase Cloud Functions: auto-scales to N instances\n//     • Result: handles 1000/min easily (10 instances × 100 webhooks/sec)\n//   \n//   Retry storms (if Dodo having trouble):\n//     • Webhook: marked complete after first processing\n//     • Retry: skipped (idempotency check)\n//     • No DB writes on retry (just returns 200)\n//     • Result: zero load increase (retries are free)\n//\n// TESTING:\n//   \n//   Mock webhook in development:\n//     • POST /webhooks/dodo with test payload\n//     • Include: HMAC signature (DODO_WEBHOOK_SECRET)\n//     • Include: msgId, timestamp headers (Svix format)\n//     • Verify: user updated correctly\n//   \n//   Test idempotency:\n//     • Send same webhook twice\n//     • First: processes, marks status='completed'\n//     • Second: skipped (status already completed)\n//     • Verify: user not double-updated\n//   \n//   Test signature verification:\n//     • Send webhook with invalid signature\n//     • Verify: returns 403 (not processed)\n//   \n//   Test error recovery:\n//     • Simulate DB error on first attempt\n//     • Dodo retries after 5 minutes\n//     • Second attempt succeeds\n//     • Verify: user updated (eventually consistent)\n//
+// PURPOSE:
+//   HTTP handler for POST /webhooks/dodo
+//   Processes payment/subscription events from Dodo Payments
+//   Responsible for: updating user plan, credits, and subscription state
+//
+// WHY WEBHOOKS?
+//   
+//   Problem: payment happens on Dodo's servers (our server can't know immediately)
+//     • User fills checkout form on Dodo
+//     • Dodo processes payment (takes 2-5 seconds)
+//     • Browser redirects back to our success page
+//     • But: what if redirect fails? What if browser crashes?
+//     • Result: payment completed on Dodo, but our DB still thinks user is free
+//   
+//   Solution: webhooks as source of truth
+//     • Dodo sends: POST /webhooks/dodo with payment results
+//     • Dodo sends: multiple times if we don't acknowledge (at-least-once delivery)
+//     • We verify: signature (only accept from real Dodo)
+//     • We process: update user state in DB
+//     • We respond: 200 OK ("got it, don't retry")
+//     • Result: user's plan/credits updated, even if browser crashed
+//   
+//   Webhook events from Dodo:
+//     • subscription.update: plan upgraded, subscription renewed, days_left extended
+//     • payment.complete: top-up credits purchased
+//     • payment.failed: payment failed (card declined, no funds, etc.)
+//     • subscription.cancel: user canceled subscription
+//     • payment.refunded: user requested refund (rare, manual operation)
+//
+// IDEMPOTENCY (prevent double-processing):
+//   
+//   Problem: Dodo might send same webhook multiple times
+//     • Network issue: our 200 OK response lost, Dodo retries
+//     • Example: user pays, server returns 200, but network drops
+//     • Dodo receives: no 200 OK, assumes we didn't process
+//     • Dodo retries: same webhook 5 minutes later
+//     • If we process twice: user charged twice, subscription doubled
+//   
+//   Solution: idempotency key (eventId)
+//     • Every webhook has: msgId (Svix) or eventId (Dodo)
+//     • First time: mark event as 'processing' in DB
+//     • Process: update user state
+//     • Mark: 'completed' (status changed from 'processing')
+//     • If retry comes: check status='completed' → skip processing, return 200
+//     • Result: always idempotent (process once per unique eventId)
+//   
+//   Idempotency storage (processed_webhooks collection):
+//     • Document: { eventId, userId, status: 'processing'|'completed'|'failed', timestamp }
+//     • Index: unique on eventId (prevents duplicate inserts)
+//     • TTL: 30 days (auto-delete old events)
+//   
+//   At-most-once semantics:
+//     • After first processing: status='completed', event never re-processed
+//     • Even if 1000 retries: same result (idempotent)
+//
+// DODOWEBHOOKHANDLER FLOW:
+//   
+//   Step 1: Signature Verification (SEC-C-01)
+//     • Extract: webhook-signature, webhook-id, webhook-timestamp headers
+//     • Call: verifyWebhookSignature(rawBody, signature, meta)
+//     • If invalid: throw 403 Unauthorized (don't retry, real Dodo wouldn't send this)
+//     • If valid: proceed (this really came from Dodo)
+//   
+//   Step 2: Parse Payload
+//     • Extract: req.body (JSON parsed by Express middleware)
+//     • Fallback: if body empty, parse req.rawBody manually
+//     • Extract: eventType ("subscription.update", "payment.complete", etc.)
+//   
+//   Step 3: Extract EventId (idempotency key)
+//     • Try in order: msgId (Svix), event_id, id, data.event_id
+//     • Fallback: synthesize from payment_id or subscription_id + eventType
+//     • If none: log warning, still proceed (will retry on error)
+//   
+//   Step 4: Check Idempotency
+//     • Call: markEventProcessed(figmaUserId, eventId)
+//     • If true: new event, proceed
+//     • If false: duplicate, skip processing, return 200 OK
+//     • FSM transition: no status entry → insert status='processing'
+//   
+//   Step 5: Extract FigmaUserId (user identification)
+//     • Check: metadata.figmaUserId (most common)
+//     • Fallback: metadata.figma_user_id (old format)
+//     • Fallback: look up by customer email
+//     • If missing: log error, return 400 (can't identify user)
+//   
+//   Step 6: Route to Handler (based on eventType)
+//     • subscription.update → handleSubscriptionUpdate
+//     • payment.complete → handlePaymentComplete
+//     • payment.failed → handlePaymentFailed
+//     • subscription.cancel → handleSubscriptionCancel
+//     • payment.refunded → handlePaymentRefunded
+//     • Other → log warning, mark completed, return 200
+//   
+//   Step 7: Process Handler
+//     • Handler reads: payload, figmaUserId
+//     • Handler updates: users collection, maybe credits
+//     • Handler sets: plan, dodo_subscription_id, subscription_ends_at
+//   
+//   Step 8: Mark Completion
+//     • Call: completeEventProcessed(eventId)
+//     • Updates: status='processing' → 'completed'
+//     • Side effect: on retry, status='completed' → skip processing
+//   
+//   Step 9: Response
+//     • Return: 200 OK { success: true }
+//     • Dodo receives: 200, stops retrying
+//     • If error: return 500, Dodo keeps retrying (up to ~7 days)
+//
+// EVENT HANDLERS (route by eventType):
+//   
+//   1. handleSubscriptionUpdate (Trigger A + plan upgrade)
+//      • When: user upgrades to pro OR subscription auto-renews OR plan changes
+//      • Payload: {
+//          event_type: 'subscription.update',
+//          data: {
+//            subscription_id: 'sub_abc123',
+//            customer_id: 'cus_def456',
+//            plan: 'pro' | 'pro_annual',
+//            subscription_status: 'active',
+//            current_period_start: 1787149876,
+//            current_period_end: 1789828276,  // 30 days later
+//            metadata: { figmaUserId, planId: 'pro' }
+//          }
+//        }
+//      • Actions:
+//        a) Verify: subscription_status = 'active'
+//        b) Extract: planId from metadata or fallback
+//        c) Update: users collection
+//           { plan: 'pro',
+//             dodo_subscription_id: subscription_id,
+//             subscription_ends_at: current_period_end (as Date),
+//             subscription_cancelled: false,
+//             plan_credits: PLAN_CONFIG['pro'].monthly_credits (500k) }
+//        d) Return: { success: true }
+//      • Side effects:
+//        • User can now generate (pro features enabled)
+//        • Daily quota updated: 50k → 500k tokens/day
+//        • Rate limit updated: 1/30s → 3/10s
+//        • Budget cap updated: $0.10 → $0.80 per request
+//   
+//   2. handlePaymentComplete (Trigger D - top-up purchase)
+//      • When: user completed top-up checkout (one-time purchase)
+//      • Payload: {
+//          event_type: 'payment.complete',
+//          data: {
+//            payment_id: 'pay_xyz789',
+//            customer_id: 'cus_def456',
+//            amount_usd: 9.99,
+//            status: 'succeeded',
+//            metadata: { figmaUserId, packId: '500' }
+//          }
+//        }
+//      • Actions:
+//        a) Verify: status = 'succeeded'
+//        b) Extract: packId from metadata ("100"|"500"|"1000")
+//        c) Look up: TOPUP_PACKS[packId].credits (how many credits)
+//        d) Update: users collection
+//           { topup_credits: existing + credits }
+//        e) Log: payment details (amount, credits added)
+//        f) Return: { success: true }
+//      • Side effects:
+//        • User's credit balance increased
+//        • UI shows: "You now have 550 topup credits!"
+//        • Can generate again immediately
+//   
+//   3. handlePaymentFailed (error recovery)
+//      • When: payment failed (card declined, insufficient funds, etc.)
+//      • Payload: {
+//          event_type: 'payment.failed',
+//          data: {
+//            payment_id: 'pay_failed123',
+//            customer_id: 'cus_def456',
+//            error_code: 'card_declined',
+//            error_message: 'Your card was declined',
+//            metadata: { figmaUserId }
+//          }
+//        }
+//      • Actions:
+//        a) Extract: figmaUserId
+//        b) Log: failed payment details
+//        c) Update: users collection
+//           { last_payment_attempt: {
+//               timestamp: now,
+//               amount_usd: null,
+//               status: 'failed',
+//               error_code: error_code }
+//           }
+//        d) Return: { success: true }
+//      • Side effects:
+//        • User's plan/credits: unchanged
+//        • Dodo retries: ~7 days for recurring payments
+//        • For topup: user can try again (new checkout)
+//   
+//   4. handleSubscriptionCancel (Trigger B - downgrade)
+//      • When: user canceled subscription (or Dodo stopped charging)
+//      • Payload: {
+//          event_type: 'subscription.cancel',
+//          data: {
+//            subscription_id: 'sub_abc123',
+//            customer_id: 'cus_def456',
+//            canceled_at: 1787149876,
+//            cancel_reason: 'cancelled_by_customer',
+//            metadata: { figmaUserId }
+//          }
+//        }
+//      • Actions:
+//        a) Extract: figmaUserId, subscription_id
+//        b) Verify: matches user's dodo_subscription_id
+//        c) Update: users collection
+//           { subscription_cancelled: true }
+//        d) Return: { success: true }
+//      • Side effects:
+//        • User stays pro until subscription_ends_at
+//        • At subscription_ends_at: daily job downgrades to free
+//        • User can call POST /api/subscription/reactivate before then
+//   
+//   5. handlePaymentRefunded (rare, manual)
+//      • When: admin issued refund on Dodo dashboard
+//      • Payload: {
+//          event_type: 'payment.refunded',
+//          data: {
+//            payment_id: 'pay_refunded123',
+//            original_payment_id: 'pay_original456',
+//            refund_amount_usd: 9.99,
+//            metadata: { figmaUserId }
+//          }
+//        }
+//      • Actions:
+//        a) Log: refund details
+//        b) (Usually: manual credit adjustment needed)
+//        c) Return: { success: true }
+//      • Side effects:
+//        • Typically: admin also manually gives credits
+//        • Webhook just records: "refund happened"
+//
+// METADATA EXTRACTION (figmaUserId discovery):
+//   
+//   Dodo puts metadata in different places per event type:
+//     • subscription.update → data.subscription.metadata
+//     • payment.complete → data.payment.metadata
+//     • payment.failed → data.payment.metadata
+//     • subscription.cancel → data.subscription.metadata
+//   
+//   We merge all metadata locations into single object
+//   Then search for: figmaUserId, figma_user_id, client_reference_id
+//   Fallback: look up by customer email (slow, requires DB query)
+//   If still missing: return 400 (can't identify user)
+//   
+//   Why multiple locations?
+//     • Different Dodo API versions use different paths
+//     • Belt and suspenders: maximize compatibility
+//
+// EVENTID SYNTHESIS (idempotency key):
+//   
+//   Dodo should send msgId (Svix standard)
+//   But for backup, we synthesize from payment_id/subscription_id
+//   
+//   If msgId=msg_abc123:
+//     • Use msgId as eventId (guaranteed unique)
+//   Else if payment_id exists:
+//     • eventId = "subscription.update_pay_xyz" (combine type + payment_id)
+//     • Prevents: different events on same payment_id from colliding
+//   Else if subscription_id exists:
+//     • eventId = "payment.complete_sub_abc" (combine type + subscription_id)
+//   
+//   Why combine with eventType?
+//     • Example: payment_id=pay_123, but two events (payment.complete + payment.refunded)
+//     • Without type prefix: both use same eventId → second skipped as duplicate
+//     • With type prefix: "payment.complete_pay_123" vs "payment.refunded_pay_123" (different)
+//     • Both processed correctly
+//
+// FIXES APPLIED:
+//   
+//   PAY-M-01: eventId uses canonical data.payment_id with event type prefix
+//     • Issue: eventId fallback didn't prefix with type → different events same id
+//     • Fix: eventId = "${eventType}_${data.payment_id}" (includes type)
+//     • Location: line 95 (synthesized eventId computation)
+//   
+//   PAY-M-02: paymentType reads only metadata.paymentType (camelCase)
+//     • Issue: metadata had payment_type (snake_case) instead of paymentType (camelCase)
+//     • Fix: paymentType field in constants always camelCase
+//     • Location: metadata reading (line 148)
+//   
+//   PAY-H-02: Added handlers for payment.refunded and subscription.cancelled
+//     • Issue: webhooks with rare event types crashed (unhandled)
+//     • Fix: all event types routed (unknown → log + mark complete + return 200)
+//     • Location: switch statement (line 140+)
+//
+// ERROR HANDLING:
+//   
+//   Invalid signature:
+//     • Return: 403 Forbidden
+//     • Dodo: treats as permanent (no retry)
+//     • Why? If signature invalid: probably not from Dodo anyway
+//   
+//   Invalid JSON:
+//     • Return: 400 Bad Request
+//     • Dodo: treats as permanent (no retry)
+//     • Why? If malformed: we can't process anyway
+//   
+//   Missing figmaUserId:
+//     • Return: 400 Bad Request
+//     • Dodo: treats as permanent (no retry)
+//     • Why? Without user ID: can't update DB
+//   
+//   Idempotency check failed (DB error):
+//     • Return: 500 Internal Server Error
+//     • Dodo: retries (up to ~7 days)
+//     • Why? Temporary error (DB might recover)
+//   
+//   Handler failed (DB error during update):
+//     • Return: 500 Internal Server Error
+//     • Dodo: retries
+//     • Why? Temporary (DB might recover)
+//     • Side effect: if retried and succeeds: idempotency key prevents double-update
+//   
+//   Unknown event type:
+//     • Return: 200 OK (mark completed, don't retry)
+//     • Dodo: treats as success
+//     • Why? We don't handle it, but no error (just log it)
+//
+// PERFORMANCE & SCALING:
+//   
+//   Webhook latency (target <1 second):
+//     • Dodo retries for 7 days if we don't respond within ~10 seconds
+//     • Fast path: check idempotency (cache) → skip if duplicate
+//     • Normal path: idempotency check (DB) → process → mark complete
+//   
+//   High volume (1000+ webhooks/minute during sale/launch):
+//     • Idempotency key check: single DB lookup (indexed)
+//     • Mark processed: atomic insert (indexed)
+//     • Handler: 1-2 DB writes (users, payments collections)
+//     • Max throughput: ~100 webhooks/sec per instance
+//     • Firebase Cloud Functions: auto-scales to N instances
+//     • Result: handles 1000/min easily (10 instances × 100 webhooks/sec)
+//   
+//   Retry storms (if Dodo having trouble):
+//     • Webhook: marked complete after first processing
+//     • Retry: skipped (idempotency check)
+//     • No DB writes on retry (just returns 200)
+//     • Result: zero load increase (retries are free)
+//
+// TESTING:
+//   
+//   Mock webhook in development:
+//     • POST /webhooks/dodo with test payload
+//     • Include: HMAC signature (DODO_WEBHOOK_SECRET)
+//     • Include: msgId, timestamp headers (Svix format)
+//     • Verify: user updated correctly
+//   
+//   Test idempotency:
+//     • Send same webhook twice
+//     • First: processes, marks status='completed'
+//     • Second: skipped (status already completed)
+//     • Verify: user not double-updated
+//   
+//   Test signature verification:
+//     • Send webhook with invalid signature
+//     • Verify: returns 403 (not processed)
+//   
+//   Test error recovery:
+//     • Simulate DB error on first attempt
+//     • Dodo retries after 5 minutes
+//     • Second attempt succeeds
+//     • Verify: user updated (eventually consistent)
+//
 
 import { Request, Response } from 'express';
 import { verifyWebhookSignature } from '../payments/providers/dodo.provider';

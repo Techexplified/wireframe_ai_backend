@@ -2,7 +2,303 @@
 // ─── modules/ai/ai.controller.ts — AI Generation Handler (Streaming + Credit Settlement)
 // ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
 //
-// PURPOSE:\n//   Express handler for POST /api/features/generate/start endpoint\n//   Orchestrates: credit reservation → OpenRouter streaming → telemetry → credit settlement\n//   Ensures: at-most-once credit charging, mid-stream refunds, client disconnect handling\n//\n// ENTRY POINT:\n//   POST /api/features/generate/start\n//   Middleware stack BEFORE this handler:\n//     1. authMiddleware (attaches req.planState, req.figmaUserId)\n//     2. aiRateLimitMiddleware (enforces free: 1/30s, pro: 3/10s)\n//     3. aiQuotaMiddleware (enforces free: 50k/day, pro: 500k/day)\n//     4. aiBudgetMiddleware (enforces per-request cap: free $0.10, pro $0.80)\n//   So by the time startGenerationHandler is called:\n//     • User is authenticated (figmaUserId set)\n//     • User passed rate limit check\n//     • User passed daily quota check\n//     • Estimated cost fits per-request budget\n//     • req._aiComplexity contains complexity scoring (score, tokenBudget)\n//\n// CREDIT RESERVATION FLOW (prevents double-charging):\n//   \n//   Problem:\n//     • AI generation consumes variable tokens (actual = unknown until after completion)\n//     • We estimate tokens upfront (complexity scoring), but estimate might be wrong\n//     • If we deduct estimated credits upfront then find actual cost is lower: user overpaid\n//     • If we deduct estimated credits upfront then find actual cost is higher: user underpaid\n//   \n//   Solution: Atomic Credit Reservation + Deferred Settlement\n//     1. Reserve: Deduct estimated cost from user's balance (atomic transaction)\n//        • DB insert: credit_reservations { reservationId, userId, amount: 5, status: 'reserved' }\n//        • DB update: users.topup_credits -= 5 (or plan_credits)\n//        • Prevents: user generating multiple times beyond their balance\n//     2. Generate: Call OpenRouter API (streaming)\n//        • OpenRouter streams HTML + token counts\n//        • ai.telemetry.ts counts actual tokens as they flow\n//     3. Settle: After stream ends, update with actual cost\n//        • DB update: credit_reservations { status: 'completed', actual_cost: 4.8 }\n//        • No further credit changes (actual cost already deducted)\n//        • Prevents: double-charging (reserved amount already deducted)\n//     4. Refund: If generation fails, add credits back\n//        • Client calls POST /api/features/generate/refund { reservationId }\n//        • DB update: credit_reservations { status: 'refunded' }\n//        • DB update: users.topup_credits += 5 (restore)\n//        • Prevents: lost credits on error\n//\n// FLOW OVERVIEW (startGenerationHandler):\n//   \n//   1. PARSE REQUEST\n//      • Extract: prompt, device, style, fidelity, model, maxTokens from req.body\n//      • Example: { prompt: \"Dashboard\", device: \"desktop\", style: \"modern\" }\n//   \n//   2. MODEL RESOLUTION\n//      • Free users: always use DEFAULT_MODEL (gpt-5.6-luna)\n//      • Pro users: use requested model or route based on complexity\n//      • Compute cost: MODEL_CREDIT_COST[resolvedModelKey] (1-3 credits)\n//   \n//   3. VALIDATION\n//      • Check: user has active plan (if free, fail if credits=0)\n//      • Check: user has enough credits (credits + topup_credits >= cost)\n//      • Check: prompt is non-empty string\n//      • If any check fails: throw error (async caught by error.middleware)\n//   \n//   4. RESERVE CREDITS\n//      • Call: reserveCredits(figmaUserId, cost)\n//      • Returns: { success, reservationId, creditsLeft, pool }\n//      • If fails: throw 403 (insufficient credits)\n//      • If succeeds: credits are now frozen (reserved)\n//   \n//   5. PREPARE OPTIONS\n//      • Build: GenerateOptions with prompt, device, style, _complexity, _plan\n//      • Set: temperature = 0.3 (stable, not client-supplied 0.7)\n//      • Set: _complexity = complexity scoring from middleware\n//   \n//   6. CALL OPENROUTER\n//      • Call: callOpenRouterStream(opts, plan)\n//      • OpenRouter API: POST https://openrouter.ai/api/v1/chat/completions\n//      • Receive: stream (Transform) + telemetryPromise\n//      • If fails: refund, throw 502\n//   \n//   7. SEND SSE HEADERS\n//      • HTTP 200 OK\n//      • Content-Type: text/event-stream (Server-Sent Events)\n//      • Headers:\n//        - X-Credits-Deducted: cost (what was reserved)\n//        - X-Credit-Pool: 'topup' | 'plan' (which pool charged)\n//        - X-Reservation-Id: UUID (client uses for refund)\n//        - X-Model-Used: actual model name\n//        - X-Credits-Left: updated balance\n//   \n//   8. SETUP DISCONNECT HANDLER\n//      • res.on('close') fires if client closes connection mid-stream\n//      • Example: user closes Figma plugin while generation in progress\n//      • Action: cancel OpenRouter stream + refund via safeRefund()\n//   \n//   9. PIPE STREAM TO RESPONSE\n//      • res.pipe(streamResult.stream)\n//      • OpenRouter HTML chunks → Server-Sent Events → client\n//      • Client receives: event: token, data: <html>...</html>\n//   \n//   10. ERROR HANDLER (stream.on('error'))\n//       • If stream errors (network, OpenRouter error, etc.)\n//       • Action: refund via safeRefund('stream_error')\n//       • End response: res.end()\n//   \n//   11. COMPLETION HANDLER (stream.on('finish'))\n//       • After stream ends (all HTML sent)\n//       • Await: telemetryPromise (resolves with actual token counts)\n//       • Compute: actual cost in USD\n//       • Settle: mark reservation as completed\n//       • Log: telemetry (model, tokens, cost, timing)\n//       • Update: daily quota usage (incrementDailyTokenUsage)\n//   \n//   12. RESPONSE COMPLETE\n//       • Client has full HTML wireframe\n//       • Server has settled credits\n//       • Analytics logged\n//\n// CRITICAL GUARDS (prevent credit loss):\n//   \n//   streamSettled flag (line 89):\n//     • Tracks whether this stream has been handled (refund or settle)\n//     • Prevents: double-refund if disconnect + error both fire\n//     • Prevents: settle-after-refund (idempotent)\n//   \n//   safeRefund function (line 93):\n//     • Checks streamSettled before refunding\n//     • Logs reason (\"client_disconnect\", \"stream_error\", \"OpenRouter call failed\")\n//     • Awaits refundCredits (adds credits back to user)\n//     • Ignores refund errors (don't throw, just log)\n//   \n//   safeSettle function (line 99):\n//     • Checks streamSettled before settling\n//     • Awaits settleReservation (marks status='completed')\n//     • Ignores settle errors (don't throw, just log)\n//   \n//   Stream error handler (line 165):\n//     • fires if OpenRouter returns error or connection drops\n//     • Calls safeRefund('stream_error')\n//   \n//   Disconnect handler (line 158):\n//     • fires if res.on('close') (client closed connection)\n//     • Cancels OpenRouter stream (stop receiving from API)\n//     • Calls safeRefund('client_disconnect')\n//\n// MODEL RESOLUTION & COST CALCULATION:\n//   \n//   Why complex?\n//     • Different models have different costs (gpt-5.6-luna more expensive than deepseek)\n//     • Free users can't access expensive models\n//     • Cost must be known BEFORE calling OpenRouter (to reserve credits)\n//   \n//   Steps:\n//     1. Parse req.body.model (may be undefined, may be invalid)\n//     2. If plan='free': force to DEFAULT_MODEL (gpt-5.6-luna)\n//     3. If plan='pro': use requested model OR route based on complexity\n//     4. Look up MODEL_MAP[modelKey] → OpenRouter model ID\n//     5. Call resolveModel(modelId, complexity, plan) → returns OpenRouter ID\n//     6. Find MODEL_CREDIT_COST[modelKey] → cost in credits (1-3)\n//     7. Use cost for credit reservation\n//   \n//   Example (free user):\n//     • Client sends: { model: \"deepseek-v4-pro\", ... }\n//     • Handler: plan='free' → force DEFAULT_MODEL_KEY\n//     • Resolves to: gpt-5.6-luna\n//     • Cost: 1 credit\n//   \n//   Example (pro user, high complexity):\n//     • Client sends: { model: undefined, ... } (no preference)\n//     • Complexity score: 8 (complex wireframe)\n//     • Handler: resolveModel(default, 8, 'pro') → might route to gpt-5.6-luna\n//     • Cost: 2 credits\n//\n// STREAMING PROTOCOL (Server-Sent Events):\n//   \n//   Client:\n//     EventSource es = new EventSource('/api/features/generate/start?...')\n//     es.addEventListener('token', (event) => {\n//       // event.data = '<div>...</div>' (HTML chunk)\n//       appendToUI(event.data)\n//     })\n//   \n//   Server:\n//     res.write(\":connection established\\n\\n\")  // Initial SSE ping\n//     res.write(\"event: token\\ndata: <div>...</div>\\n\\n\")  // First chunk\n//     res.write(\"event: token\\ndata: <p>More content</p>\\n\\n\")  // Next chunk\n//     res.write(\"event: end\\ndata: {\\\"status\\\":\\\"success\\\"}\\n\\n\")  // Final event\n//     res.end()  // Close connection\n//   \n//   ai.service.ts wraps OpenRouter stream to inject SSE formatting\n//   ai.telemetry.ts counts tokens while transforming SSE\n//\n// ERROR HANDLING (always refund on error):\n//   \n//   1. OpenRouter API unavailable\n//      • Catch: try-catch at line 126\n//      • Action: safeRefund('OpenRouter call failed')\n//      • Throw: 502 BadGatewayError\n//      • Client receives: 502 + error message\n//   \n//   2. Stream error (network drops mid-generation)\n//      • Catch: stream.on('error') handler line 165\n//      • Action: safeRefund('stream_error')\n//      • Client receives: partial HTML + connection closes\n//      • Client calls: POST /api/features/generate/refund\n//   \n//   3. Client disconnect (user closes Figma)\\n//      • Catch: res.on('close') handler line 158\n//      • Action: cancel stream + safeRefund('client_disconnect')\n//      • OpenRouter stream stopped (don't waste compute)\n//      • Client calls: POST /api/features/generate/refund (optional)\n//   \n//   4. Invalid request (no prompt, bad device)\n//      • Catch: validation at line 76\n//      • Action: throw BadRequestError\n//      • Client receives: 400 + error message\n//      • Credits: not reserved (error before reservation)\n//   \n//   5. Insufficient credits (user has 0 credits, needs 2)\n//      • Catch: validation at lines 52, 79\n//      • Action: throw ForbiddenError\n//      • Client receives: 403 + error message + showTopup=true\n//      • Credits: not reserved (error before reservation)\n//\n// TELEMETRY & LOGGING:\n//   \n//   Pre-generation (line 110):\n//     • logUsage(figmaUserId, 'generate_wireframe', cost, pool, reservationId, prompt[:80])\n//     • Fires non-blocking (don't wait for result)\n//     • Records: intent to generate, user, cost, prompt preview\n//   \n//   Post-generation (line 167):\n//     • logAiRequest({\n//         model, promptTokens, completionTokens, reasoningTokens, totalTokens,\n//         estimatedCostUSD, finishReason, durationMs,\n//         complexityScore, tokenBudget, timestamp\n//       })\n//     • Records: actual generation results\n//     • Used for: analytics, model performance tracking, cost validation\n//   \n//   Daily quota update (line 177):\n//     • incrementDailyTokenUsage(figmaUserId, totalTokens)\n//     • Updates: daily_token_quotas collection\n//     • Used by: aiQuotaMiddleware for next request\n//   \n//   Warning: output truncated (line 179)\n//     • If finishReason='length': OpenRouter hit max_tokens\n//     • Means: HTML generation was cut off mid-element\n//     • Action: log warning (user might see broken HTML)\n//   \n//   Info: generation complete (line 182)\n//     • Summary: model, credits, cost, tokens, timing\n//     • Example: \"Done — model: gpt-5.6-luna, credits: 2, usd: $0.012, tokens: 145+1234+0r, finish: stop, 2134ms\"\n//\n// FIXES APPLIED:\n//   \n//   AI-H-01: Mid-stream errors always refund\n//     • Issue: Stream error → credits lost (no refund)\n//     • Fix: stream.on('error') → safeRefund('stream_error') always\n//     • Location: line 165\n//   \n//   AI-H-03: Client disconnect cancels OpenRouter + refunds\n//     • Issue: Client closes connection → OpenRouter keeps running (wastes compute)\n//     • Issue: Stream frozen → credits lost (no refund)\n//     • Fix: res.on('close') → cancelStream() + safeRefund('client_disconnect')\n//     • Location: line 158\n//   \n//   CREDIT-C-01: Uses reservationId for all refunds\n//     • Issue: Client could refund arbitrary amounts (\"refund me 1000 credits\")\n//     • Fix: All refunds use reservationId → server looks up exact amount\n//     • Location: line 155 (X-Reservation-Id header)\n//   \n//   C-01: Cost based on resolved model\n//     • Issue: Free user requests expensive model → costs more\n//     • Fix: Free users always use DEFAULT_MODEL (same cost)\n//     • Location: line 42\n//   \n//   C-03: Uses DEFAULT_MODEL_KEY properly\n//     • Issue: Inconsistent model key usage\n//     • Fix: All references use DEFAULT_MODEL_KEY constant\n//     • Location: line 42\n//   \n//   C-04: Passes reasoningTokens to cost calculation\n//     • Issue: Cost calculation ignored reasoningTokens\n//     • Fix: computeCostUSD(model, promptTokens, completionTokens, reasoningTokens)\n//     • Location: line 169\n//
+// PURPOSE:
+//   Express handler for POST /api/features/generate/start endpoint
+//   Orchestrates: credit reservation → OpenRouter streaming → telemetry → credit settlement
+//   Ensures: at-most-once credit charging, mid-stream refunds, client disconnect handling
+//
+// ENTRY POINT:
+//   POST /api/features/generate/start
+//   Middleware stack BEFORE this handler:
+//     1. authMiddleware (attaches req.planState, req.figmaUserId)
+//     2. aiRateLimitMiddleware (enforces free: 1/30s, pro: 3/10s)
+//     3. aiQuotaMiddleware (enforces free: 50k/day, pro: 500k/day)
+//     4. aiBudgetMiddleware (enforces per-request cap: free $0.10, pro $0.80)
+//   So by the time startGenerationHandler is called:
+//     • User is authenticated (figmaUserId set)
+//     • User passed rate limit check
+//     • User passed daily quota check
+//     • Estimated cost fits per-request budget
+//     • req._aiComplexity contains complexity scoring (score, tokenBudget)
+//
+// CREDIT RESERVATION FLOW (prevents double-charging):
+//   
+//   Problem:
+//     • AI generation consumes variable tokens (actual = unknown until after completion)
+//     • We estimate tokens upfront (complexity scoring), but estimate might be wrong
+//     • If we deduct estimated credits upfront then find actual cost is lower: user overpaid
+//     • If we deduct estimated credits upfront then find actual cost is higher: user underpaid
+//   
+//   Solution: Atomic Credit Reservation + Deferred Settlement
+//     1. Reserve: Deduct estimated cost from user's balance (atomic transaction)
+//        • DB insert: credit_reservations { reservationId, userId, amount: 5, status: 'reserved' }
+//        • DB update: users.topup_credits -= 5 (or plan_credits)
+//        • Prevents: user generating multiple times beyond their balance
+//     2. Generate: Call OpenRouter API (streaming)
+//        • OpenRouter streams HTML + token counts
+//        • ai.telemetry.ts counts actual tokens as they flow
+//     3. Settle: After stream ends, update with actual cost
+//        • DB update: credit_reservations { status: 'completed', actual_cost: 4.8 }
+//        • No further credit changes (actual cost already deducted)
+//        • Prevents: double-charging (reserved amount already deducted)
+//     4. Refund: If generation fails, add credits back
+//        • Client calls POST /api/features/generate/refund { reservationId }
+//        • DB update: credit_reservations { status: 'refunded' }
+//        • DB update: users.topup_credits += 5 (restore)
+//        • Prevents: lost credits on error
+//
+// FLOW OVERVIEW (startGenerationHandler):
+//   
+//   1. PARSE REQUEST
+//      • Extract: prompt, device, style, fidelity, model, maxTokens from req.body
+//      • Example: { prompt: "Dashboard", device: "desktop", style: "modern" }
+//   
+//   2. MODEL RESOLUTION
+//      • Free users: always use DEFAULT_MODEL (gpt-5.6-luna)
+//      • Pro users: use requested model or route based on complexity
+//      • Compute cost: MODEL_CREDIT_COST[resolvedModelKey] (1-3 credits)
+//   
+//   3. VALIDATION
+//      • Check: user has active plan (if free, fail if credits=0)
+//      • Check: user has enough credits (credits + topup_credits >= cost)
+//      • Check: prompt is non-empty string
+//      • If any check fails: throw error (async caught by error.middleware)
+//   
+//   4. RESERVE CREDITS
+//      • Call: reserveCredits(figmaUserId, cost)
+//      • Returns: { success, reservationId, creditsLeft, pool }
+//      • If fails: throw 403 (insufficient credits)
+//      • If succeeds: credits are now frozen (reserved)
+//   
+//   5. PREPARE OPTIONS
+//      • Build: GenerateOptions with prompt, device, style, _complexity, _plan
+//      • Set: temperature = 0.3 (stable, not client-supplied 0.7)
+//      • Set: _complexity = complexity scoring from middleware
+//   
+//   6. CALL OPENROUTER
+//      • Call: callOpenRouterStream(opts, plan)
+//      • OpenRouter API: POST https://openrouter.ai/api/v1/chat/completions
+//      • Receive: stream (Transform) + telemetryPromise
+//      • If fails: refund, throw 502
+//   
+//   7. SEND SSE HEADERS
+//      • HTTP 200 OK
+//      • Content-Type: text/event-stream (Server-Sent Events)
+//      • Headers:
+//        - X-Credits-Deducted: cost (what was reserved)
+//        - X-Credit-Pool: 'topup' | 'plan' (which pool charged)
+//        - X-Reservation-Id: UUID (client uses for refund)
+//        - X-Model-Used: actual model name
+//        - X-Credits-Left: updated balance
+//   
+//   8. SETUP DISCONNECT HANDLER
+//      • res.on('close') fires if client closes connection mid-stream
+//      • Example: user closes Figma plugin while generation in progress
+//      • Action: cancel OpenRouter stream + refund via safeRefund()
+//   
+//   9. PIPE STREAM TO RESPONSE
+//      • res.pipe(streamResult.stream)
+//      • OpenRouter HTML chunks → Server-Sent Events → client
+//      • Client receives: event: token, data: <html>...</html>
+//   
+//   10. ERROR HANDLER (stream.on('error'))
+//       • If stream errors (network, OpenRouter error, etc.)
+//       • Action: refund via safeRefund('stream_error')
+//       • End response: res.end()
+//   
+//   11. COMPLETION HANDLER (stream.on('finish'))
+//       • After stream ends (all HTML sent)
+//       • Await: telemetryPromise (resolves with actual token counts)
+//       • Compute: actual cost in USD
+//       • Settle: mark reservation as completed
+//       • Log: telemetry (model, tokens, cost, timing)
+//       • Update: daily quota usage (incrementDailyTokenUsage)
+//   
+//   12. RESPONSE COMPLETE
+//       • Client has full HTML wireframe
+//       • Server has settled credits
+//       • Analytics logged
+//
+// CRITICAL GUARDS (prevent credit loss):
+//   
+//   streamSettled flag (line 89):
+//     • Tracks whether this stream has been handled (refund or settle)
+//     • Prevents: double-refund if disconnect + error both fire
+//     • Prevents: settle-after-refund (idempotent)
+//   
+//   safeRefund function (line 93):
+//     • Checks streamSettled before refunding
+//     • Logs reason ("client_disconnect", "stream_error", "OpenRouter call failed")
+//     • Awaits refundCredits (adds credits back to user)
+//     • Ignores refund errors (don't throw, just log)
+//   
+//   safeSettle function (line 99):
+//     • Checks streamSettled before settling
+//     • Awaits settleReservation (marks status='completed')
+//     • Ignores settle errors (don't throw, just log)
+//   
+//   Stream error handler (line 165):
+//     • fires if OpenRouter returns error or connection drops
+//     • Calls safeRefund('stream_error')
+//   
+//   Disconnect handler (line 158):
+//     • fires if res.on('close') (client closed connection)
+//     • Cancels OpenRouter stream (stop receiving from API)
+//     • Calls safeRefund('client_disconnect')
+//
+// MODEL RESOLUTION & COST CALCULATION:
+//   
+//   Why complex?
+//     • Different models have different costs (gpt-5.6-luna more expensive than deepseek)
+//     • Free users can't access expensive models
+//     • Cost must be known BEFORE calling OpenRouter (to reserve credits)
+//   
+//   Steps:
+//     1. Parse req.body.model (may be undefined, may be invalid)
+//     2. If plan='free': force to DEFAULT_MODEL (gpt-5.6-luna)
+//     3. If plan='pro': use requested model OR route based on complexity
+//     4. Look up MODEL_MAP[modelKey] → OpenRouter model ID
+//     5. Call resolveModel(modelId, complexity, plan) → returns OpenRouter ID
+//     6. Find MODEL_CREDIT_COST[modelKey] → cost in credits (1-3)
+//     7. Use cost for credit reservation
+//   
+//   Example (free user):
+//     • Client sends: { model: "deepseek-v4-pro", ... }
+//     • Handler: plan='free' → force DEFAULT_MODEL_KEY
+//     • Resolves to: gpt-5.6-luna
+//     • Cost: 1 credit
+//   
+//   Example (pro user, high complexity):
+//     • Client sends: { model: undefined, ... } (no preference)
+//     • Complexity score: 8 (complex wireframe)
+//     • Handler: resolveModel(default, 8, 'pro') → might route to gpt-5.6-luna
+//     • Cost: 2 credits
+//
+// STREAMING PROTOCOL (Server-Sent Events):
+//   
+//   Client:
+//     EventSource es = new EventSource('/api/features/generate/start?...')
+//     es.addEventListener('token', (event) => {
+//       // event.data = '<div>...</div>' (HTML chunk)
+//       appendToUI(event.data)
+//     })
+//   
+//   Server:
+//     res.write(":connection established\
+//   \
+//   ")  // Initial SSE ping
+//     res.write("event: token\
+//   data: <div>...</div>\
+//   \
+//   ")  // First chunk
+//     res.write("event: token\
+//   data: <p>More content</p>\
+//   \
+//   ")  // Next chunk
+//     res.write("event: end\
+//   data: {\\"status\\":\\"success\\"}\
+//   \
+//   ")  // Final event
+//     res.end()  // Close connection
+//   
+//   ai.service.ts wraps OpenRouter stream to inject SSE formatting
+//   ai.telemetry.ts counts tokens while transforming SSE
+//
+// ERROR HANDLING (always refund on error):
+//   
+//   1. OpenRouter API unavailable
+//      • Catch: try-catch at line 126
+//      • Action: safeRefund('OpenRouter call failed')
+//      • Throw: 502 BadGatewayError
+//      • Client receives: 502 + error message
+//   
+//   2. Stream error (network drops mid-generation)
+//      • Catch: stream.on('error') handler line 165
+//      • Action: safeRefund('stream_error')
+//      • Client receives: partial HTML + connection closes
+//      • Client calls: POST /api/features/generate/refund
+//   
+//   3. Client disconnect (user closes Figma)\
+//      • Catch: res.on('close') handler line 158
+//      • Action: cancel stream + safeRefund('client_disconnect')
+//      • OpenRouter stream stopped (don't waste compute)
+//      • Client calls: POST /api/features/generate/refund (optional)
+//   
+//   4. Invalid request (no prompt, bad device)
+//      • Catch: validation at line 76
+//      • Action: throw BadRequestError
+//      • Client receives: 400 + error message
+//      • Credits: not reserved (error before reservation)
+//   
+//   5. Insufficient credits (user has 0 credits, needs 2)
+//      • Catch: validation at lines 52, 79
+//      • Action: throw ForbiddenError
+//      • Client receives: 403 + error message + showTopup=true
+//      • Credits: not reserved (error before reservation)
+//
+// TELEMETRY & LOGGING:
+//   
+//   Pre-generation (line 110):
+//     • logUsage(figmaUserId, 'generate_wireframe', cost, pool, reservationId, prompt[:80])
+//     • Fires non-blocking (don't wait for result)
+//     • Records: intent to generate, user, cost, prompt preview
+//   
+//   Post-generation (line 167):
+//     • logAiRequest({
+//         model, promptTokens, completionTokens, reasoningTokens, totalTokens,
+//         estimatedCostUSD, finishReason, durationMs,
+//         complexityScore, tokenBudget, timestamp
+//       })
+//     • Records: actual generation results
+//     • Used for: analytics, model performance tracking, cost validation
+//   
+//   Daily quota update (line 177):
+//     • incrementDailyTokenUsage(figmaUserId, totalTokens)
+//     • Updates: daily_token_quotas collection
+//     • Used by: aiQuotaMiddleware for next request
+//   
+//   Warning: output truncated (line 179)
+//     • If finishReason='length': OpenRouter hit max_tokens
+//     • Means: HTML generation was cut off mid-element
+//     • Action: log warning (user might see broken HTML)
+//   
+//   Info: generation complete (line 182)
+//     • Summary: model, credits, cost, tokens, timing
+//     • Example: "Done — model: gpt-5.6-luna, credits: 2, usd: $0.012, tokens: 145+1234+0r, finish: stop, 2134ms"
+//
+// FIXES APPLIED:
+//   
+//   AI-H-01: Mid-stream errors always refund
+//     • Issue: Stream error → credits lost (no refund)
+//     • Fix: stream.on('error') → safeRefund('stream_error') always
+//     • Location: line 165
+//   
+//   AI-H-03: Client disconnect cancels OpenRouter + refunds
+//     • Issue: Client closes connection → OpenRouter keeps running (wastes compute)
+//     • Issue: Stream frozen → credits lost (no refund)
+//     • Fix: res.on('close') → cancelStream() + safeRefund('client_disconnect')
+//     • Location: line 158
+//   
+//   CREDIT-C-01: Uses reservationId for all refunds
+//     • Issue: Client could refund arbitrary amounts ("refund me 1000 credits")
+//     • Fix: All refunds use reservationId → server looks up exact amount
+//     • Location: line 155 (X-Reservation-Id header)
+//   
+//   C-01: Cost based on resolved model
+//     • Issue: Free user requests expensive model → costs more
+//     • Fix: Free users always use DEFAULT_MODEL (same cost)
+//     • Location: line 42
+//   
+//   C-03: Uses DEFAULT_MODEL_KEY properly
+//     • Issue: Inconsistent model key usage
+//     • Fix: All references use DEFAULT_MODEL_KEY constant
+//     • Location: line 42
+//   
+//   C-04: Passes reasoningTokens to cost calculation
+//     • Issue: Cost calculation ignored reasoningTokens
+//     • Fix: computeCostUSD(model, promptTokens, completionTokens, reasoningTokens)
+//     • Location: line 169
+//
 
 import { Request, Response } from 'express';
 import { reserveCredits, refundCredits, settleReservation, logUsage } from '../credits/credit.service';

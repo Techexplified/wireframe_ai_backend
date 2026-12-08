@@ -1,6 +1,26 @@
 // ═══════════════════════════════════════════════════════════════════════════════════════════════════════
 // ─── modules/auth/auth.service.ts — Cryptographic Device Secret & Session JWT Service
 // ═══════════════════════════════════════════════════════════════════════════════════════════════════════
+//
+// PURPOSE:
+//   Core authentication and identity binding engine for Wireframer AI.
+//   Provides cryptographic device pairing, SHA-256 secret hashing, and signed session JWTs.
+//
+// CRYPTOGRAPHIC SPECIFICATIONS:
+//   • Client Secret Storage: SHA-256 hash (never store plain secrets in database)
+//   • Session Token: Self-contained HMAC-SHA256 JWT (alg: HS256)
+//   • Verification: Constant-time comparison (crypto.timingSafeEqual) against timing attacks
+//   • Token Expiration: 30 days (SESSION_EXPIRY_SECONDS = 30 * 24 * 60 * 60)
+//
+// ANTI-SYBIL & ACCOUNT FARMING MITIGATION:
+//   • Maximum 10 new accounts created per IP per 24 hours (MAX_ACCOUNTS_PER_IP_24H)
+//   • Tracked in "ip_rate_limits" collection with action: "account_create"
+//   • Throws 429 rate_limit_exceeded if threshold breached
+//
+// DEVICE SECRET MIGRATION:
+//   • New user: Creates user doc, stores client_secret_hash, logs IP audit
+//   • Existing user (first time): Migrates existing document with new secret hash
+//   • Existing user (re-pair): Updates secret hash if valid re-authentication occurs
 
 import * as crypto from 'crypto';
 import { getUsersCollection, getIpRateLimitsCollection } from '../../config/database';
@@ -17,22 +37,25 @@ const SESSION_SECRET =
 const SESSION_EXPIRY_SECONDS = 30 * 24 * 60 * 60; // 30 days
 const MAX_ACCOUNTS_PER_IP_24H = 10;
 
+
+
+// create a hash string for client secret for a client
 export function hashClientSecret(clientSecret: string): string {
-  return crypto.createHash('sha256').update(clientSecret).digest('hex');
+  return crypto.createHash('sha256').update(clientSecret).digest('hex'); 
 }
 
 export function createSessionToken(figmaUserId: string): string {
   const now = Math.floor(Date.now() / 1000);
-  const header = { alg: 'HS256', typ: 'JWT' };
-  const payload = {
+  const header = { alg: 'HS256', typ: 'JWT' }; // type and  algorithm used to sign the payload
+  const payload = { //data 
     figmaUserId,
     iat: now,
     exp: now + SESSION_EXPIRY_SECONDS,
   };
 
-  const encodedHeader = Buffer.from(JSON.stringify(header), 'utf8').toString('base64url');
-  const encodedPayload = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
-  const dataToSign = `${encodedHeader}.${encodedPayload}`;
+  const encodedHeader = Buffer.from(JSON.stringify(header), 'utf8').toString('base64url'); //encrypt the header
+  const encodedPayload = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url'); //encrypt the payload/data
+  const dataToSign = `${encodedHeader}.${encodedPayload}`; 
 
   const signature = crypto
     .createHmac('sha256', SESSION_SECRET)

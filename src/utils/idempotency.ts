@@ -24,7 +24,7 @@
 //   2. webhook.controller.ts calls markEventProcessed(eventId)
 //   3. markEventProcessed inserts { eventId, status: 'processing' }
 //   4. If insert succeeds → true returned, proceed with business logic
-//   5. If insert fails (E11000) → duplicate, return false
+//   5. If insert fails (E11000) → duplicate, return false 
 //   6. webhook.controller checks return value:
 //      - true: process subscription.update, call Dodo API, etc.
 //      - false: log \"duplicate webhook\", return 200 OK (idempotent)

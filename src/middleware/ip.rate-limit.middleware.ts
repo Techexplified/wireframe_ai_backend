@@ -1,6 +1,24 @@
-
-// ─── middleware/ip.rate-limit.middleware.ts — IP-Level Sliding Window Rate Limiting
-
+// ═══════════════════════════════════════════════════════════════════════════════════════════════════════
+// ─── middleware/ip.rate-limit.middleware.ts — Anti-Abuse IP Sliding Window Rate Limiter
+// ═══════════════════════════════════════════════════════════════════════════════════════════════════════
+//
+// PURPOSE:
+//   Guards the public AI generation pipeline against Sybil attacks and automated bot abuse.
+//   Tracks generation attempts by client IP address within a rolling 10-minute sliding window.
+//
+// DESIGN & ARCHITECTURE:
+//   • Sliding Window: Counts actual requests in [now - 10 minutes, now]
+//   • Threshold: Maximum 20 free generation requests per 10-minute window per IP
+//   • Plan Exemption: Active Pro users bypass this check because they possess per-user quotas
+//   • Reverse-Proxy IP Resolution:
+//       1. req.ip (populated by Express with app.set("trust proxy", 1))
+//       2. x-forwarded-for header (first hop IP)
+//       3. req.socket.remoteAddress
+//       4. Fallback to "127.0.0.1"
+//   • Storage: MongoDB collection "ip_rate_limits" with TTL index for auto-cleanup
+//
+// ERROR HANDLING:
+//   • 429 Too Many Requests ("rate_limit_exceeded") if network threshold exceeded
 
 import { Request, Response, NextFunction } from 'express';
 import { getIpRateLimitsCollection } from '../config/database';
