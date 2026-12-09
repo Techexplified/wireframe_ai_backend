@@ -245,7 +245,7 @@ app.use(cors({
     'ngrok-skip-browser-warning',
     'User-Agent'
   ],
-  exposedHeaders: ['X-Credits-Left', 'X-Topup-Credits-Left', 'X-Credit-Pool', 'X-Reservation-Id'],
+  exposedHeaders: ['X-Credits-Left', 'X-Topup-Credits-Left', 'X-Credit-Pool', 'X-Reservation-Id', 'X-Credit-Mode', 'X-Credit-Cost'],
   credentials: true,
 }));
 
@@ -295,11 +295,11 @@ app.use(
   }
 );
 
-// Fix API-H-01: Apply explicit JSON body size limit (50KB) for all non-webhook routes
-// Prompts over 50KB are rejected before they reach any controller logic.
+// Fix API-H-01: Apply explicit JSON body size limit (300KB for /api/features chat HTML context, 50KB elsewhere)
 app.use((req: Request, res: Response, next: NextFunction) => {
   if (req.path.startsWith('/webhooks')) return next();
-  express.json({ limit: '50kb' })(req, res, next);
+  const limit = req.path.startsWith('/api/features') ? '300kb' : '50kb';
+  express.json({ limit })(req, res, next);
 });
 
 // ─── Mount routes ─────────────────────────────────────────────────────────────

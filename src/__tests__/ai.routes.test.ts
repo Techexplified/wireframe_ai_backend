@@ -155,5 +155,74 @@ describe('AI Controller & Wireframe Generation Route Logic', () => {
         }
       );
     });
+
+    it('throws ForbiddenError (403) when free user requests 3 layouts', async () => {
+      const planState: PlanState = {
+        plan: 'free',
+        isActive: false,
+        credits: 3,
+        topup_credits: 0,
+        days_left: 0,
+        subscription_ends_at: null,
+        subscription_cancelled: false,
+        dodo_subscription_id: null,
+      };
+
+      const req: any = {
+        body: { prompt: 'SaaS analytics dashboard', layoutCount: 3 },
+        planState,
+        figmaUserId: 'usr_free_3layouts',
+      };
+      const { res } = createMockResponse();
+
+      await assert.rejects(
+        async () => {
+          await startGenerationHandler(req, res);
+        },
+        (err: any) => {
+          assert.ok(err instanceof ForbiddenError);
+          assert.strictEqual(err.errorCode, 'plan_required');
+          assert.strictEqual(err.statusCode, 403);
+          return true;
+        }
+      );
+    });
+
+    it('throws BadRequestError (400) when parentReservationId has invalid layoutVariant', async () => {
+      const planState: PlanState = {
+        plan: 'pro',
+        isActive: true,
+        credits: 50,
+        topup_credits: 0,
+        days_left: 20,
+        subscription_ends_at: new Date(Date.now() + 20 * 24 * 60 * 60 * 1000),
+        subscription_cancelled: false,
+        dodo_subscription_id: 'sub_123',
+      };
+
+      const req: any = {
+        body: {
+          prompt: 'SaaS analytics dashboard',
+          layoutCount: 3,
+          layoutVariant: 'A',
+          parentReservationId: 'res_parent_123',
+        },
+        planState,
+        figmaUserId: 'usr_pro_batch',
+      };
+      const { res } = createMockResponse();
+
+      await assert.rejects(
+        async () => {
+          await startGenerationHandler(req, res);
+        },
+        (err: any) => {
+          assert.ok(err instanceof BadRequestError);
+          assert.strictEqual(err.errorCode, 'invalid_request');
+          assert.strictEqual(err.statusCode, 400);
+          return true;
+        }
+      );
+    });
   });
 });

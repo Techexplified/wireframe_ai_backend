@@ -239,12 +239,21 @@ export interface CreditReservationResult {
   success:           boolean;
   creditsLeft:       number;
   topup_creditsLeft: number;
-  pool:              'plan' | 'topup';
-  reservationId:     string;   // Fix CREDIT-C-01: UUID used to authorize refund
+  pool:              'plan' | 'topup' | 'deferred';
+  reservationId:     string;   // Fix CREDIT-C-01: UUID used to authorize confirm/release/refund
+  held?:             boolean;  // True when using deferred hold-and-commit settlement
 }
 
-// Fix CREDIT-C-01: Refund no longer accepts client-supplied cost/pool.
-// Only reservationId is accepted — server looks up the authoritative amount.
+// Fix CREDIT-C-01: Refund/confirm/release only accept reservationId.
+// Server looks up the authoritative cost and pool from the reservation doc.
 export interface RefundRequest {
+  reservationId: string;
+}
+
+export interface ConfirmRequest {
+  reservationId: string;
+}
+
+export interface ReleaseRequest {
   reservationId: string;
 }

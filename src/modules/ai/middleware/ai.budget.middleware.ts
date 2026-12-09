@@ -43,17 +43,23 @@ export async function aiBudgetMiddleware(
     }
 
     const device     = body.device ?? 'desktop';
-    const complexity = scoreComplexity(body.prompt, device);
+    const fidelity   = body.fidelity ?? 'high';
+    const mode       = body.mode ?? 'generate';
+    const complexity = scoreComplexity(body.prompt, device, fidelity, mode);
 
     // Fix C-03: was 'kimi-2-6' (hardcoded); now uses DEFAULT_MODEL_KEY from constants.ts
     const modelKey    = body.model ?? DEFAULT_MODEL_KEY;
     const rawModel    = MODEL_MAP[modelKey] ?? (modelKey.includes('/') ? modelKey : DEFAULT_MODEL);
     const routedModel = resolveModel(rawModel, complexity.score, plan);
 
+    const extraInputTokens = Math.ceil(
+      ((body.currentHtml?.length || 0) + (body.secondaryHtml?.length || 0)) / 3.8
+    );
+
     // Estimate worst-case cost (prompt tokens + full token budget output)
     const estimatedCost = estimateRequestCostUSD(
       routedModel,
-      ESTIMATED_PROMPT_TOKENS,
+      ESTIMATED_PROMPT_TOKENS + extraInputTokens,
       complexity.tokenBudget
     );
 

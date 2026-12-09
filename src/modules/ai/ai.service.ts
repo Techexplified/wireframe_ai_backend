@@ -11,7 +11,7 @@ import * as https from 'https';
 import * as http from 'http';
 import { Transform } from 'stream';
 
-import { GenerateOptions, OpenRouterStreamResult, StreamTelemetry } from './ai.types';
+import { ChatTurn, GenerateOptions, MemoryRule, OpenRouterStreamResult, StreamTelemetry } from './ai.types';
 import { scoreComplexity } from './ai.complexity';
 import { resolveModel } from './ai.router';
 import { MODEL_MAP, DEFAULT_MODEL, DEFAULT_MODEL_KEY } from '../../config/constants';
@@ -250,42 +250,151 @@ function detectThemeFromPrompt(prompt: string): string {
   return '';
 }
 
-function getThemePalette(style: string, prompt = ''): string {
+const LOW_FIDELITY_PALETTE = `
+LOW-FIDELITY WIREFRAME MODE (CRITICAL — OVERRIDES HIGH-FIDELITY STYLING):
+You are generating a CLEAN LOW-FIDELITY STRUCTURAL WIREFRAME (lo-fi blueprint), NOT a colorful finished visual design.
+STRICT LOW-FIDELITY RULES:
+- Background canvas: #FFFFFF. Alternate section surfaces: #FFFFFF and #F8FAFC only.
+- Card / panel surfaces: #FFFFFF or #F1F5F9 with crisp 1px solid #CBD5E1 border.
+- Text primary: #0F172A. Secondary text: #475569. Muted placeholder labels: #94A3B8.
+- Primary CTA / active highlight: flat #1E293B (slate-800) or #0D9488 outline/flat fill with white text — NO gradients anywhere!
+- NO box-shadow, NO backdrop-filter, NO glowing effects, NO radial gradients.
+- NO <img> photo tags or Unsplash URLs! For media/chart/image slots, draw clean wireframe placeholder boxes (background:#E2E8F0; border:1px dashed #94A3B8; border-radius:6px) containing a simple centered monochrome SVG icon (image/chart/avatar outline) or simple placeholder bars.
+- Tighter structural padding (28-44px vertical section padding, 14-16px card padding, clean 8-16px gaps).
+- Prioritize clear layout skeleton, alignment, typography scale, and real structural labels over decorative polish.`;
+
+function getThemePalette(style: string, prompt = '', fidelity = 'high'): string {
+  if (fidelity === 'low') return LOW_FIDELITY_PALETTE;
   const detected = detectThemeFromPrompt(prompt);
   if (detected && THEME_PALETTES[detected]) return THEME_PALETTES[detected];
   if (style === 'dashboard' || style === 'enterprise') return THEME_PALETTES.dark;
-  if (style === 'startup') return THEME_PALETTES.vibrant;
+  if (style === 'playful' || style === 'startup') return THEME_PALETTES.vibrant;
   if (style === 'saas' || style === 'corporate') return THEME_PALETTES.corporate;
   return THEME_PALETTES.light;
 }
 
-export function buildSystemPrompt(style: string, prompt = ''): string {
-  return SYSTEM_PROMPT_BASE + '\n\n' + getThemePalette(style, prompt);
+const VARIANT_DIRECTIVES: Record<string, string> = {
+  A: `LAYOUT ARCHITECTURE VARIANT A ("Sidebar + Cards / Classic Structure"):
+- If dashboard/app: Use a classic left vertical Sidebar Navigation (240px) + top bar + KPI summary row + main visual/chart + table/feed below.
+- If marketing/landing/onboarding: Use a clean classic top navbar + split hero + structured 3-column feature cards + vertical section cadence.
+- Prioritize scannability and familiar left-to-right navigation.`,
+  B: `LAYOUT ARCHITECTURE VARIANT B ("Top Nav + Wide Spotlight / Focal-First"):
+- Do NOT use a left sidebar. Use a sleek horizontal top navigation bar (64px) across the full width.
+- Put the primary centerpiece (wide analytics chart, large hero showcase, or primary interactive step) prominently near the top, with compact KPI or supporting cards arranged cleanly below/beside it.`,
+  C: `LAYOUT ARCHITECTURE VARIANT C ("Split View / Side-by-Side Modular"):
+- Use a compact slim header and an asymmetric 2-column Split View body layout (e.g. 55% / 45% or 60% / 40% side-by-side panels) so the primary visual/chart/form sits directly alongside the secondary table/list/details panel.`,
+};
+
+export function buildSystemPrompt(
+  style: string,
+  prompt = '',
+  fidelity = 'high',
+  mode: 'generate' | 'chat' | 'mix' = 'generate',
+  memoryRules?: MemoryRule[]
+): string {
+  const base = fidelity === 'low'
+    ? SYSTEM_PROMPT_BASE.replace(
+        'worthy of Awwwards, Godly.website, and Land-book.',
+        'structured as a crisp, clean, editable low-fidelity wireframe blueprint.'
+      )
+    : SYSTEM_PROMPT_BASE;
+
+  const parts = [base, getThemePalette(style, prompt, fidelity)];
+
+  if (memoryRules && memoryRules.length > 0) {
+    const rulesList = memoryRules.map(r => `- ${r.label}: ${r.value}`).join('\n');
+    parts.push(`USER PERSISTENT RULES ("What I remember" — ALWAYS obey these in every response):\n${rulesList}`);
+  }
+
+  if (mode === 'chat' || mode === 'mix') {
+    parts.push(`CONVERSATIONAL EDIT OUTPUT FORMAT:
+- On the VERY FIRST LINE before the root <div>, optionally include a single HTML comment:
+  <!-- WF_META:{"summary":"One crisp sentence describing the exact change made","comparison":false,"layoutTitle":"Short screen title"} -->
+- Set "comparison":true ONLY when the user explicitly asks to add a side-by-side variant/dark-mode copy next to the original (in that case, render a horizontal flex container holding both the original <div> and the new variant <div> side-by-side with gap:48px).
+- Immediately follow with ONLY the single root <div> HTML (no markdown fences, no prose outside the comment).
+- Preserve all untouched sections, layout proportions, and existing copy unless the user asked to change them.`);
+  }
+
+  return parts.join('\n\n');
 }
 
-export function buildAgentPrompt(prompt: string, device: string, style: string): string {
+export function buildAgentPrompt(
+  prompt: string,
+  device: string,
+  style: string,
+  fidelity = 'high',
+  layoutVariant?: string
+): string {
   const w = DEVICE_WIDTHS[device] || 1440;
 
-  const sectionHits = (prompt.toLowerCase().match(/\b(hero|header|nav|footer|pricing|faq|testimonial|feature|benefit|how it works|integration|showcase|cta|social proof|stats|metric|logo|newsletter|about|team|contact|gallery|portfolio|blog|comparison|announcement|banner)\b/g) || []).length;
+  const sectionHits = (prompt.toLowerCase().match(/\b(hero|header|nav|footer|pricing|faq|testimonial|feature|benefit|how it works|integration|showcase|cta|social proof|stats|metric|logo|newsletter|about|team|contact|gallery|portfolio|blog|comparison|announcement|banner|dashboard|sidebar|kpi|chart|table|onboarding|signup|login)\b/g) || []).length;
 
-  const estimatedSections = Math.max(sectionHits, 8);
+  const estimatedSections = Math.max(sectionHits, fidelity === 'low' ? 4 : 6);
+  const variantHint = layoutVariant && VARIANT_DIRECTIVES[layoutVariant]
+    ? `\n${VARIANT_DIRECTIVES[layoutVariant]}\n`
+    : '';
+
+  const fidelityRequirements = fidelity === 'low'
+    ? `- LOW-FIDELITY WIREFRAME STYLE: Monochrome/slate grayscale palette ONLY, 1px solid #CBD5E1 borders, NO gradients, NO drop-shadows, NO Unsplash photos (use clean wireframe placeholder frames with subtle SVG icons), compact 28-44px vertical section padding.`
+    : `- HIGH-FIDELITY POLISHED STYLE (${style}): Use the color palette from the system prompt, layered shadows on cards, SVG icons, gradient CTA buttons, real Unsplash image URLs where appropriate, and generous 64-96px section padding.`;
 
   return `${prompt.trim()}
-
+${variantHint}
 TECHNICAL REQUIREMENTS:
 - Root div: style="width:${w}px;display:flex;flex-direction:column"
-- Use the color palette from the system prompt — do NOT invent random colors
-- Use the section blueprints from the system prompt for each section type
-- Every section: generous 80-120px vertical padding, centered content with max-width:1200px
-- Hero headline: 56-72px, font-weight:800, letter-spacing:-2px
-- Layered shadows on all cards (2-3 shadow values)
-- SVG icons in feature cards and navigation
-- Gradient backgrounds on CTA buttons
-- Alternate section backgrounds for visual rhythm
-- Real Unsplash image URLs (https://images.unsplash.com/photo-...)
-- Output ALL ${estimatedSections}+ sections with data-section attributes — do NOT skip any
-- Write REAL copy specific to this product. No lorem ipsum, no placeholder text.
-- Every section must have FULL content — populated cards, real text, proper styling. No empty sections.`;
+${fidelityRequirements}
+- Use explicit px widths for columns/cards/images (width:100% only on top-level full-width section wrappers)
+- Output ALL ${estimatedSections}+ logical sections with data-section attributes — do NOT skip any
+- Write REAL copy specific to this product. No lorem ipsum, no placeholder text.`;
+}
+
+export function buildChatUserPrompt(
+  instruction: string,
+  currentHtml: string,
+  device: string,
+  style: string,
+  fidelity = 'high',
+  chatHistory?: ChatTurn[],
+  secondaryHtml?: string,
+  mode: 'chat' | 'mix' = 'chat'
+): string {
+  const w = DEVICE_WIDTHS[device] || 1440;
+  const historyStr = (chatHistory || [])
+    .slice(-6)
+    .map(t => `${t.role === 'user' ? 'User' : 'Assistant'}: ${t.text}`)
+    .join('\n');
+
+  if (mode === 'mix' && secondaryHtml) {
+    return `TASK: Combine/mix two wireframe layouts according to the user's instruction.
+
+USER MIX INSTRUCTION:
+${instruction.trim()}
+
+TARGET WIDTH: ${w}px | STYLE: ${style} | FIDELITY: ${fidelity}
+
+LAYOUT A HTML (base layout):
+${currentHtml}
+
+LAYOUT B HTML (source elements/charts to merge):
+${secondaryHtml}
+
+Return <!-- WF_META:{...} --> followed immediately by the single merged root <div>.`;
+  }
+
+  return `TASK: Modify the existing wireframe HTML below according to the user's request.
+
+RECENT CONVERSATION:
+${historyStr || '(initial edit)'}
+
+USER REQUEST:
+${instruction.trim()}
+
+TARGET WIDTH: ${w}px | STYLE: ${style} | FIDELITY: ${fidelity}
+
+CURRENT WIREFRAME HTML:
+${currentHtml}
+
+Return <!-- WF_META:{"summary":"...","comparison":false,"layoutTitle":"..."} --> followed immediately by the single updated root <div>.`;
 }
 
 // ─── Telemetry SSE Passthrough ────────────────────────────────────────────────
@@ -401,7 +510,9 @@ export function callOpenRouterStream(
 
     // ── Pillar 2: Dynamic Token Budget ───────────────────────────────────────
     // Use pre-computed complexity if budget middleware already scored (avoids re-scoring)
-    const complexity  = opts._complexity ?? scoreComplexity(opts.prompt, opts.device);
+    const fidelity    = opts.fidelity ?? 'high';
+    const mode        = opts.mode ?? 'generate';
+    const complexity  = opts._complexity ?? scoreComplexity(opts.prompt, opts.device, fidelity, mode);
     const tokenBudget = opts.maxTokens
       ? Math.min(opts.maxTokens, complexity.tokenBudget)
       : complexity.tokenBudget;
@@ -413,8 +524,19 @@ export function callOpenRouterStream(
     const modelName  = resolveModel(rawModel, complexity.score, plan);
 
     // ── Prompt Construction ───────────────────────────────────────────────────
-    const systemPrompt = buildSystemPrompt(opts.style, opts.prompt);
-    const userPrompt   = buildAgentPrompt(opts.prompt, opts.device, opts.style);
+    const systemPrompt = buildSystemPrompt(opts.style, opts.prompt, fidelity, mode, opts.memoryRules);
+    const userPrompt   = (mode === 'chat' || mode === 'mix') && opts.currentHtml
+      ? buildChatUserPrompt(
+          opts.prompt,
+          opts.currentHtml,
+          opts.device,
+          opts.style,
+          fidelity,
+          opts.chatHistory,
+          opts.secondaryHtml,
+          mode
+        )
+      : buildAgentPrompt(opts.prompt, opts.device, opts.style, fidelity, opts.layoutVariant);
 
     const payload = JSON.stringify({
       model:       modelName,

@@ -270,9 +270,9 @@
 //
 
 import { Request, Response } from 'express';
-import { refundCredits } from './credit.service';
+import { refundCredits, confirmHeldCredits, releaseHeldCredits } from './credit.service';
 import { resolveModel } from '../ai/ai.router';
-import { RefundRequest } from './credit.types';
+import { RefundRequest, ConfirmRequest, ReleaseRequest } from './credit.types';
 import { ForbiddenError, BadRequestError } from '../../utils/errors';
 import { sendSuccess } from '../../utils/response';
 import { logger } from '../../utils/logger';
@@ -340,7 +340,69 @@ export async function refundGenerationHandler(
     throw new BadRequestError('reservationId is required', 'invalid_request');
   }
 
-  await refundCredits(req.figmaUserId, reservationId.trim());
+  await refundCredits(req.figmaUserId, reservationId.trim(), true);
   logger.info(`[credit.controller] Refund processed for reservation ${reservationId} — user ${req.figmaUserId}`);
   sendSuccess(res, { ok: true, refunded: true });
+}
+
+// ── POST /api/features/generate/confirm ──────────────────────────────────────
+//
+// Deferred settlement: deducts held credits ONLY after Figma canvas placement succeeds.
+
+export async function confirmGenerationHandler(
+  req: Request,
+  res: Response
+): Promise<void> {
+  const { reservationId } = req.body as ConfirmRequest;
+
+  if (!reservationId || typeof reservationId !== 'string' || !reservationId.trim()) {
+    throw new BadRequestError('reservationId is required', 'invalid_request');
+  }
+
+  const result = await confirmHeldCredits(req.figmaUserId, reservationId.trim());
+  if (!result.ok) {
+    throw new ForbiddenError('Could not settle credit hold — insufficient credits or expired hold.', 'insufficient_credits');
+  }
+
+  logger.info(
+    `[credit.controller] Confirmed hold ${reservationId} (${result.costDeducted} credit(s), ${result.pool}) — user ${req.figmaUserId}`
+  );
+
+  sendSuccess(res, {
+    ok:                 true,
+    settled:            true,
+    already_settled:    Boolean(result.alreadySettled),
+    cost_deducted:      result.costDeducted,
+    pool:               result.pool,
+    credits_left:       result.creditsLeft,
+    topup_credits_left: result.topup_creditsLeft,
+    total_credits_left: result.creditsLeft + result.topup_creditsLeft,
+  });
+}
+
+// ── POST /api/features/generate/release ──────────────────────────────────────
+//
+// Releases a pending credit hold when cancelled, timed out, or failed on canvas (0 charge).
+
+export async function releaseGenerationHandler(
+  req: Request,
+  res: Response
+): Promise<void> {
+  const { reservationId } = req.body as ReleaseRequest;
+
+  if (!reservationId || typeof reservationId !== 'string' || !reservationId.trim()) {
+    throw new BadRequestError('reservationId is required', 'invalid_request');
+  }
+
+  const result = await releaseHeldCredits(req.figmaUserId, reservationId.trim());
+  logger.info(`[credit.controller] Released hold ${reservationId} — user ${req.figmaUserId}`);
+
+  sendSuccess(res, {
+    ok:                 true,
+    released:           result.released,
+    refunded:           result.refunded,
+    credits_left:       result.creditsLeft,
+    topup_credits_left: result.topup_creditsLeft,
+    total_credits_left: result.creditsLeft + result.topup_creditsLeft,
+  });
 }

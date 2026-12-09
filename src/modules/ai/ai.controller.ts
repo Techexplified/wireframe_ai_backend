@@ -301,7 +301,7 @@
 //
 
 import { Request, Response } from 'express';
-import { reserveCredits, refundCredits, settleReservation, logUsage } from '../credits/credit.service';
+import { holdCredits, claimBatchVariantHold, releaseHeldCredits } from '../credits/credit.service';
 import { callOpenRouterStream } from './ai.service';
 import { logAiRequest, computeCostUSD } from './ai.telemetry';
 import { incrementDailyTokenUsage } from './middleware/ai.quota.middleware';
@@ -317,7 +317,7 @@ import {
   DEFAULT_MODEL,
 } from '../../config/constants';
 
-// ── POST /api/features/generate/start ────────────────────────────────────────
+// ── POST /api/features/generate/start & /chat/edit ───────────────────────────
 
 export async function startGenerationHandler(
   req: Request,
@@ -328,12 +328,28 @@ export async function startGenerationHandler(
 
   const {
     prompt,
-    device      = 'desktop',
-    style       = 'minimal',
-    fidelity    = 'high',
-    model       = DEFAULT_MODEL_KEY,
+    device              = 'desktop',
+    style               = 'minimal',
+    fidelity            = 'high',
+    model               = DEFAULT_MODEL_KEY,
     maxTokens,
+    mode                = 'generate',
+    layoutCount         = 1,
+    layoutVariant       = 'single',
+    parentReservationId,
+    currentHtml,
+    secondaryHtml,
+    chatHistory,
+    memoryRules,
   } = req.body as Partial<GenerateOptions>;
+
+  // Pro gate for 3-layout batches
+  if ((layoutCount === 3 || parentReservationId) && plan === 'free') {
+    throw new ForbiddenError(
+      'Generating 3 layouts at once is available on the Pro plan.',
+      'plan_required'
+    );
+  }
 
   // Enforce free tier model restriction: Only GPT 5.6 Luna is available on free trial
   const requestedModel  = plan === 'free' ? DEFAULT_MODEL_KEY : model;
@@ -350,8 +366,10 @@ export async function startGenerationHandler(
     );
   }
 
-  // Guard: pre-check credit balance
-  if (credits + topup_credits < cost) {
+  const isSiblingVariant = Boolean(parentReservationId);
+
+  // Guard: pre-check credit balance (sibling variants B/C share the 1-credit batch hold)
+  if (!isSiblingVariant && credits + topup_credits < cost) {
     throw new ForbiddenError(
       plan === 'free'
         ? 'No credits remaining. Please upgrade to a plan.'
@@ -365,43 +383,47 @@ export async function startGenerationHandler(
     throw new BadRequestError('prompt is required and must be a non-empty string', 'invalid_request');
   }
 
-  // Fix C-03: Use DEFAULT_MODEL_KEY properly; atomic credit reservation with server-side tracking
-  const reservation = await reserveCredits(figmaUserId, cost);
-  if (!reservation.success) {
-    throw new ForbiddenError(
-      plan === 'free'
-        ? 'No credits remaining. Please upgrade to a plan.'
-        : `Not enough credits. ${modelDisplayName(resolvedModelKey)} costs ${cost} credit${cost > 1 ? 's' : ''}.`,
-      'insufficient_credits',
-      isActive
-    );
+  let reservationId = '';
+  if (isSiblingVariant && parentReservationId) {
+    if (layoutVariant !== 'B' && layoutVariant !== 'C') {
+      throw new BadRequestError('Invalid sibling layoutVariant; expected B or C.', 'invalid_request');
+    }
+    const claimed = await claimBatchVariantHold(figmaUserId, parentReservationId, layoutVariant);
+    if (!claimed) {
+      throw new ForbiddenError('Invalid or expired 3-layout batch reservation.', 'invalid_batch');
+    }
+    reservationId = parentReservationId;
+  } else {
+    const actionLabel = mode === 'chat' ? 'chat_refine' : mode === 'mix' ? 'mix_layouts' : 'generate_wireframe';
+    const hold = await holdCredits(figmaUserId, cost, {
+      action: actionLabel,
+      promptSnippet: prompt.slice(0, 80),
+      layoutCount: layoutCount === 3 ? 3 : 1,
+    });
+    if (!hold.success) {
+      throw new ForbiddenError(
+        plan === 'free'
+          ? 'No credits remaining. Please upgrade to a plan.'
+          : `Not enough credits. ${modelDisplayName(resolvedModelKey)} costs ${cost} credit${cost > 1 ? 's' : ''}.`,
+        'insufficient_credits',
+        isActive
+      );
+    }
+    reservationId = hold.reservationId;
   }
 
-  const { reservationId, pool } = reservation;
+  // Track whether stream aborted/released before finish; settlement happens later via /generate/confirm
+  let streamFinished = false;
+  let streamReleased = false;
 
-  // Track whether the stream has been handled (prevent double-refund on concurrent events)
-  let streamSettled = false;
-
-  const safeRefund = async (reason: string) => {
-    if (streamSettled) return;
-    streamSettled = true;
-    logger.info(`[ai.controller] Refunding reservation ${reservationId} — reason: ${reason}`);
-    await refundCredits(figmaUserId, reservationId).catch((e) =>
-      logger.warn('[ai.controller] Refund failed:', e)
+  const safeRelease = async (reason: string) => {
+    if (streamFinished || streamReleased) return;
+    streamReleased = true;
+    logger.info(`[ai.controller] Releasing hold ${reservationId} — reason: ${reason}`);
+    await releaseHeldCredits(figmaUserId, reservationId).catch((e) =>
+      logger.warn('[ai.controller] Release failed:', e)
     );
   };
-
-  const safeSettle = async () => {
-    if (streamSettled) return;
-    streamSettled = true;
-    await settleReservation(reservationId).catch((e) =>
-      logger.warn('[ai.controller] Settle failed:', e)
-    );
-  };
-
-  // Non-blocking usage log (pre-generation — records intent)
-  logUsage(figmaUserId, 'generate_wireframe', cost, pool, reservationId, prompt.slice(0, 80))
-    .catch((err) => logger.warn('[ai.controller] logUsage error:', err));
 
   const opts: GenerateOptions = {
     prompt: prompt.trim(),
@@ -411,6 +433,13 @@ export async function startGenerationHandler(
     model,
     maxTokens,
     temperature:  0.3,   // Fix AI-M-01: override client-sent 0.7 — use stable server default
+    mode,
+    layoutCount:  layoutCount === 3 ? 3 : 1,
+    layoutVariant,
+    currentHtml,
+    secondaryHtml,
+    chatHistory,
+    memoryRules,
     _complexity:  req._aiComplexity,
     _plan:        plan,
   };
@@ -420,46 +449,49 @@ export async function startGenerationHandler(
   try {
     streamResult = await callOpenRouterStream(opts, plan);
   } catch (err: unknown) {
-    await safeRefund('OpenRouter call failed');
+    await safeRelease('OpenRouter call failed');
     const errMsg = err instanceof Error ? err.message : String(err);
     logger.error('[ai.controller] OpenRouter call failed:', errMsg);
     throw new BadGatewayError(errMsg, 'ai_error');
   }
 
-  // Send SSE headers before any data
+  // Send SSE headers before any data — balance stays unchanged until /generate/confirm
   res.setHeader('Content-Type',         'text/event-stream');
   res.setHeader('Cache-Control',        'no-cache');
   res.setHeader('Connection',           'keep-alive');
-  res.setHeader('X-Credits-Deducted',   String(cost));
-  res.setHeader('X-Credit-Pool',        pool);
-  res.setHeader('X-Reservation-Id',     reservationId);    // Fix CREDIT-C-01: client needs this for refund
+  res.setHeader('X-Credit-Mode',        'deferred');
+  res.setHeader('X-Credit-Cost',        String(isSiblingVariant ? 0 : cost));
+  res.setHeader('X-Credits-Deducted',   '0');
+  res.setHeader('X-Credit-Pool',        'deferred');
+  res.setHeader('X-Reservation-Id',     reservationId);
   res.setHeader('X-Model-Used',         streamResult.model);
   res.setHeader('X-Complexity-Score',   String(streamResult.complexityScore));
   res.setHeader('X-Token-Budget',       String(streamResult.tokenBudget));
-  res.setHeader('X-Credits-Left',       String(reservation.creditsLeft + reservation.topup_creditsLeft));
+  res.setHeader('X-Credits-Left',       String(credits + topup_credits));
   res.flushHeaders();
 
-  // Fix AI-H-03: Client disconnect → cancel OpenRouter stream + refund
+  // Fix AI-H-03: Client disconnect → cancel OpenRouter stream + release hold
   res.on('close', async () => {
-    if (!res.writableEnded && !streamSettled) {
-      logger.info(`[ai.controller] Client disconnected mid-stream — cancelling and refunding for ${figmaUserId}`);
+    if (!res.writableEnded && !streamFinished) {
+      logger.info(`[ai.controller] Client disconnected mid-stream — cancelling and releasing hold for ${figmaUserId}`);
       if (streamResult.cancelStream) streamResult.cancelStream();
-      await safeRefund('client_disconnect');
+      await safeRelease('client_disconnect');
     }
   });
 
   // Pipe the SSE stream to the response
   streamResult.stream.pipe(res);
 
-  // Fix AI-H-01: Stream error → always refund via reservationId
+  // Fix AI-H-01: Stream error → always release hold via reservationId
   streamResult.stream.on('error', async (err: Error) => {
     logger.error('[ai.controller] Stream error:', err.message);
-    await safeRefund('stream_error');
+    await safeRelease('stream_error');
     if (!res.writableEnded) res.end();
   });
 
-  // Stream complete — log telemetry + settle reservation
+  // Stream complete — log telemetry; keep hold active until client calls /generate/confirm after canvas placement
   streamResult.stream.on('finish', async () => {
+    streamFinished = true;
     if (!res.writableEnded) res.end();
 
     try {
@@ -472,9 +504,6 @@ export async function startGenerationHandler(
         telemetry.completionTokens,
         telemetry.reasoningTokens
       );
-
-      // Settle the reservation — generation delivered, do not refund
-      await safeSettle();
 
       logAiRequest({
         figmaUserId,
@@ -501,7 +530,7 @@ export async function startGenerationHandler(
       }
 
       logger.info(
-        `[ai.controller] Done — model: ${streamResult.model}, credits: ${cost} (${pool}), usd: $${realCostUSD.toFixed(5)}, tokens: ${telemetry.promptTokens}+${telemetry.completionTokens}+${telemetry.reasoningTokens}r, finish: ${telemetry.finishReason}, ${telemetry.durationMs}ms`
+        `[ai.controller] Streamed (awaiting confirm) — model: ${streamResult.model}, hold: ${reservationId}, usd: $${realCostUSD.toFixed(5)}, tokens: ${telemetry.promptTokens}+${telemetry.completionTokens}+${telemetry.reasoningTokens}r, finish: ${telemetry.finishReason}, ${telemetry.durationMs}ms`
       );
     } catch (err) {
       logger.warn('[ai.controller] Post-stream processing error:', err);

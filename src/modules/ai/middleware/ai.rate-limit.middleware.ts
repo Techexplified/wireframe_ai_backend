@@ -29,6 +29,14 @@ export async function aiRateLimitMiddleware(
   const figmaUserId = req.figmaUserId;
   const plan        = req.planState.plan;
   const config      = RATE_LIMIT_CONFIG[plan];
+
+  // Sibling layout variants ('B' / 'C') belong to the same single 3-layout user action;
+  // controller enforces strict claimBatchVariantHold() DB check so they can't be abused.
+  if (req.body?.parentReservationId && plan === 'pro') {
+    next();
+    return;
+  }
+
   const now         = new Date();
   const windowStart = new Date(now.getTime() - config.windowMs);
 

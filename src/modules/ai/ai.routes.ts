@@ -192,7 +192,12 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { authMiddleware } from '../../middleware/auth.middleware';
 import { startGenerationHandler } from './ai.controller';
-import { checkGenerationHandler, refundGenerationHandler } from '../credits/credit.controller';
+import {
+  checkGenerationHandler,
+  refundGenerationHandler,
+  confirmGenerationHandler,
+  releaseGenerationHandler,
+} from '../credits/credit.controller';
 import { aiRateLimitMiddleware } from './middleware/ai.rate-limit.middleware';
 import { aiQuotaMiddleware } from './middleware/ai.quota.middleware';
 import { aiBudgetMiddleware } from './middleware/ai.budget.middleware';
@@ -215,6 +220,22 @@ router.post(
   }
 );
 
+// ── POST /chat/edit ───────────────────────────────────────────────────────────
+// Conversational wireframe refinement endpoint (streams updated HTML + summary)
+
+router.post(
+  '/chat/edit',
+  authMiddleware,
+  ipRateLimitMiddleware,
+  aiRateLimitMiddleware,
+  aiQuotaMiddleware,
+  aiBudgetMiddleware,
+  (req: Request, res: Response, next: NextFunction) => {
+    req.body = { ...(req.body || {}), mode: req.body?.mode || 'chat' };
+    startGenerationHandler(req, res).catch(next);
+  }
+);
+
 // ── POST /generate/check ──────────────────────────────────────────────────────
 // Fix H-06: Now uses the same full middleware stack as /start.
 // Guarantees: if /check passes, /start will also pass the same guards.
@@ -229,6 +250,28 @@ router.post(
   aiBudgetMiddleware,
   (req: Request, res: Response, next: NextFunction) => {
     checkGenerationHandler(req, res).catch(next);
+  }
+);
+
+// ── POST /generate/confirm ────────────────────────────────────────────────────
+// Commits deferred credit hold ONLY after Figma placement succeeds.
+
+router.post(
+  '/generate/confirm',
+  authMiddleware,
+  (req: Request, res: Response, next: NextFunction) => {
+    confirmGenerationHandler(req, res).catch(next);
+  }
+);
+
+// ── POST /generate/release ────────────────────────────────────────────────────
+// Releases deferred credit hold on cancel/failure without charging.
+
+router.post(
+  '/generate/release',
+  authMiddleware,
+  (req: Request, res: Response, next: NextFunction) => {
+    releaseGenerationHandler(req, res).catch(next);
   }
 );
 

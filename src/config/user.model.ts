@@ -175,15 +175,23 @@ export interface CreditReservationDoc {
   cost:          number;    // Authoritative credit cost from server
                             // Computed by aiService.ts based on model selection
                             // Refund amount must equal this (client cannot override)
-  pool:          'plan' | 'topup'; // Which credit pool was deducted
+  pool:          'plan' | 'topup' | 'deferred'; // Which credit pool was deducted (or 'deferred' while held)
                             //   'plan' = subscription monthly credits (expires when subscription ends)
                             //   'topup' = purchased credits (no expiry, refundable)
-  status:        'pending' | 'settled' | 'refunded'; // Processing status
-                            //   'pending' = generation in flight, not yet confirmed
-                            //   'settled' = generation completed, credits spent
-                            //   'refunded' = user refunded, credits restored to pool
+  status:        'held' | 'pending' | 'settling' | 'settled' | 'refunded' | 'released'; // Processing status
+                            //   'held' = pre-checked hold, credits NOT yet deducted from UserDoc
+                            //   'pending' = legacy immediate deduction in flight
+                            //   'settled' = generation placed on canvas, credits spent
+                            //   'refunded' = settled/pending reservation refunded to pool
+                            //   'released' = held reservation cancelled before deduction
+  action?:       string;    // Usage action label (e.g. 'generate_wireframe', 'chat_refine')
+  promptSnippet?: string;   // Short prompt snippet for usage ledger
+  layoutCount?:  1 | 3;     // 1 = single layout, 3 = Pro 3-layout batch
+  variantsUsed?: string[];  // Track sibling variants ('B', 'C') claimed against a 3-layout hold
+  planDeducted?: number;    // Exact credits deducted from plan pool (for exact refund)
+  topupDeducted?: number;   // Exact credits deducted from topup pool (for exact refund)
   reservedAt:    Date;      // When reservation was created (timestamp of generation request)
-  expiresAt:     Date;      // When TTL will auto-delete this doc (reservedAt + 10 min)
+  expiresAt:     Date;      // When TTL will auto-delete this doc (reservedAt + TTL)
                             // TTL index: MongoDB daemon deletes docs when current time >= expiresAt
 }
 

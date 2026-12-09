@@ -20,7 +20,12 @@ const SECTION_KEYWORDS_RE = /\b(hero|header|nav|navbar|footer|pricing|faq|testim
  * Score 7–8  → 20,480 tokens  (~full landing page)
  * Score 9–10 → 32,768 tokens  (~enterprise multi-section layout)
  */
-export function scoreComplexity(prompt: string, device: string): ComplexityResult {
+export function scoreComplexity(
+  prompt: string,
+  device: string,
+  fidelity: string = 'high',
+  mode: string = 'generate'
+): ComplexityResult {
   const matches      = prompt.match(SECTION_KEYWORDS_RE) ?? [];
   const sectionCount = matches.length;
   const promptLength = prompt.length;
@@ -46,11 +51,17 @@ export function scoreComplexity(prompt: string, device: string): ComplexityResul
   const score    = Math.max(1, Math.min(10, rawScore));
 
   // Map score to dynamic token budget
-  const tokenBudget =
+  let tokenBudget =
     score <= 3 ?  6_144 :
     score <= 6 ? 12_288 :
     score <= 8 ? 20_480 :
                  32_768;
+
+  if (mode === 'chat' || mode === 'mix') {
+    tokenBudget = Math.max(tokenBudget, 20_480);
+  } else if (fidelity === 'low') {
+    tokenBudget = Math.min(tokenBudget, 12_288);
+  }
 
   return { score, sectionCount, promptLength, device, tokenBudget };
 }

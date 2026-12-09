@@ -248,6 +248,16 @@
 //   
 //   9. Credit updated, analytics logged, request complete
 
+export interface ChatTurn {
+  role: 'user' | 'assistant';
+  text: string;
+}
+
+export interface MemoryRule {
+  label: string;
+  value: string;
+}
+
 export interface GenerateOptions {
   prompt: string;
   device: string;
@@ -256,6 +266,14 @@ export interface GenerateOptions {
   model?: string;
   maxTokens?: number;
   temperature?: number;
+  mode?: 'generate' | 'chat' | 'mix';
+  layoutCount?: 1 | 3;
+  layoutVariant?: 'single' | 'A' | 'B' | 'C';
+  parentReservationId?: string;
+  currentHtml?: string;
+  secondaryHtml?: string;
+  chatHistory?: ChatTurn[];
+  memoryRules?: MemoryRule[];
   /** Pre-computed by aiBudgetMiddleware — avoids double-scoring in the service */
   _complexity?: ComplexityResult;
   /** Plan string passed through for model routing */

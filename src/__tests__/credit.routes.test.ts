@@ -1,7 +1,7 @@
 // ─── __tests__/credit.routes.test.ts ──────────────────────────────────────────
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { checkGenerationHandler, refundGenerationHandler } from '../modules/credits/credit.controller';
+import { checkGenerationHandler, refundGenerationHandler, confirmGenerationHandler, releaseGenerationHandler } from '../modules/credits/credit.controller';
 import { ForbiddenError, BadRequestError } from '../utils/errors';
 import { PlanState } from '../modules/users/user.types';
 
@@ -153,6 +153,42 @@ describe('Credit Controller & Generation Pre-Flight / Refund Logic', () => {
       await assert.rejects(
         async () => {
           await refundGenerationHandler(req, res);
+        },
+        (err: any) => {
+          assert.ok(err instanceof BadRequestError);
+          assert.strictEqual(err.errorCode, 'invalid_request');
+          assert.strictEqual(err.statusCode, 400);
+          return true;
+        }
+      );
+    });
+  });
+
+  describe('POST /api/features/generate/confirm & /release', () => {
+    it('confirmGenerationHandler throws BadRequestError (400) when reservationId is missing', async () => {
+      const req: any = { body: {}, figmaUserId: 'usr_123' };
+      const { res } = createMockResponse();
+
+      await assert.rejects(
+        async () => {
+          await confirmGenerationHandler(req, res);
+        },
+        (err: any) => {
+          assert.ok(err instanceof BadRequestError);
+          assert.strictEqual(err.errorCode, 'invalid_request');
+          assert.strictEqual(err.statusCode, 400);
+          return true;
+        }
+      );
+    });
+
+    it('releaseGenerationHandler throws BadRequestError (400) when reservationId is whitespace', async () => {
+      const req: any = { body: { reservationId: '   ' }, figmaUserId: 'usr_123' };
+      const { res } = createMockResponse();
+
+      await assert.rejects(
+        async () => {
+          await releaseGenerationHandler(req, res);
         },
         (err: any) => {
           assert.ok(err instanceof BadRequestError);
