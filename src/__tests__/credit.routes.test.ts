@@ -56,6 +56,32 @@ describe('Credit Controller & Generation Pre-Flight / Refund Logic', () => {
       assert.strictEqual(data.cost_required, 1);
     });
 
+    it('allows expired/free user with remaining topup_credits > 0 past plan_required guard', async () => {
+      const planState: PlanState = {
+        plan: 'free',
+        isActive: false,
+        credits: 0,
+        topup_credits: 5,
+        days_left: 0,
+        subscription_ends_at: null,
+        subscription_cancelled: false,
+        dodo_subscription_id: null,
+      };
+
+      const req: any = {
+        body: { model: 'gpt-5-6-luna' },
+        planState,
+        figmaUserId: 'usr_expired_with_topup',
+      };
+      const { res, getBody, getStatusCode } = createMockResponse();
+
+      await checkGenerationHandler(req, res);
+
+      assert.strictEqual(getStatusCode(), 200);
+      assert.strictEqual(getBody().can_afford, true);
+      assert.strictEqual(getBody().topup_credits_left, 5);
+    });
+
     it('throws ForbiddenError (403) when user has 0 credits and inactive plan', async () => {
       const planState: PlanState = {
         plan: 'free',

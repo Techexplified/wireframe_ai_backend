@@ -381,6 +381,10 @@ ${secondaryHtml}
 Return <!-- WF_META:{...} --> followed immediately by the single merged root <div>.`;
   }
 
+  const mobileAdaptHint = w <= 480
+    ? `\nMOBILE CONVERSION REQUIREMENTS:\n- Convert the root container to width:390px;display:flex;flex-direction:column.\n- Stack multi-column horizontal rows/grids vertically (flex-direction:column) so cards never overflow horizontally.\n- Clamp all child card/image widths to <= 358px (no 560px/1200px desktop widths remaining).\n- Use compact mobile padding (20px 16px on sections, 14px on cards) and mobile type scale (28-34px hero, 22-26px headings, 14-15px body).`
+    : '';
+
   return `TASK: Modify the existing wireframe HTML below according to the user's request.
 
 RECENT CONVERSATION:
@@ -389,7 +393,7 @@ ${historyStr || '(initial edit)'}
 USER REQUEST:
 ${instruction.trim()}
 
-TARGET WIDTH: ${w}px | STYLE: ${style} | FIDELITY: ${fidelity}
+TARGET WIDTH: ${w}px | STYLE: ${style} | FIDELITY: ${fidelity}${mobileAdaptHint}
 
 CURRENT WIREFRAME HTML:
 ${currentHtml}

@@ -59,6 +59,37 @@ describe('AI Controller & Wireframe Generation Route Logic', () => {
       );
     });
 
+    it('allows inactive/expired user with topup_credits > 0 past plan_required guard (reaches validation)', async () => {
+      const planState: PlanState = {
+        plan: 'free',
+        isActive: false,
+        credits: 0,
+        topup_credits: 5,
+        days_left: 0,
+        subscription_ends_at: null,
+        subscription_cancelled: false,
+        dodo_subscription_id: null,
+      };
+
+      const req: any = {
+        body: { prompt: '   ' },
+        planState,
+        figmaUserId: 'usr_expired_topup',
+      };
+      const { res } = createMockResponse();
+
+      await assert.rejects(
+        async () => {
+          await startGenerationHandler(req, res);
+        },
+        (err: any) => {
+          assert.ok(err instanceof BadRequestError);
+          assert.strictEqual(err.errorCode, 'invalid_request');
+          return true;
+        }
+      );
+    });
+
     it('throws ForbiddenError (403) when user has fewer credits than required model cost', async () => {
       const planState: PlanState = {
         plan: 'pro',

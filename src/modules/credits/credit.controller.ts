@@ -302,7 +302,7 @@ export async function checkGenerationHandler(
   const resolvedKey     = Object.entries(MODEL_MAP).find(([, v]) => v === resolvedModelId)?.[0] ?? modelKey;
   const cost            = MODEL_CREDIT_COST[resolvedKey] ?? CREDIT_COST_GENERATE;
 
-  if (!isActive && credits === 0) {
+  if (!isActive && credits === 0 && topup_credits === 0) {
     throw new ForbiddenError('An active plan is required to generate wireframes.', 'plan_required');
   }
 

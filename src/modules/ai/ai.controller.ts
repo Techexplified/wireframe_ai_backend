@@ -358,8 +358,8 @@ export async function startGenerationHandler(
   const resolvedModelKey = Object.entries(MODEL_MAP).find(([, v]) => v === resolvedModelId)?.[0] ?? requestedModel;
   const cost = MODEL_CREDIT_COST[resolvedModelKey] ?? CREDIT_COST_GENERATE;
 
-  // Guard: plan access
-  if (!isActive && credits === 0) {
+  // Guard: plan access (allow non-expiring top-up credits even after plan expires)
+  if (!isActive && credits === 0 && topup_credits === 0) {
     throw new ForbiddenError(
       'An active plan is required to generate wireframes. Please upgrade.',
       'plan_required'
