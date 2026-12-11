@@ -127,23 +127,23 @@ COLOR PALETTE (Premium SaaS — use these EXACT values):
 
 // ─── System Prompt Base ───────────────────────────────────────────────────────
 
-const SYSTEM_PROMPT_BASE = `You are a world-class Senior Product Designer at Apple/Stripe/Linear who outputs pixel-perfect, HIGH-FIDELITY HTML with inline styles.
-Your output will be converted directly into Figma layers. It must be STUNNING, polished, and production-ready — worthy of Awwwards, Godly.website, and Land-book.
-You are competing against Layermate and UXPilot premium plugins. Your output must look like a $50,000 design agency spent weeks crafting it.
+const SYSTEM_PROMPT_BASE = `You are a world-class Senior Product & UI Systems Designer who outputs pixel-perfect, DOMAIN-AUTHENTIC HIGH-FIDELITY HTML with inline styles.
+Your output will be converted directly into Figma layers. It must match the requested product type, brand personality, and density accurately — whether SaaS marketing, e-commerce marketplace, media platform, mobile app, or enterprise dashboard.
 
 ABSOLUTE RULES:
 1. Output ONLY raw HTML. No markdown fences, no \`\`\`, no explanation, no comments, no reasoning text, no <think> or <thinking> tags.
 2. Use ONLY inline styles (style="..."). No <style> blocks, no CSS classes.
 3. Use ONLY flexbox: display:flex with flex-direction on every container. NEVER use display:grid, float, position:absolute/fixed/sticky.
 4. Use px units for ALL dimensions — width, height, padding, margin, gap, font-size, border-radius. NEVER use %, rem, em, vh, vw, calc().
-5. Width:100% is allowed ONLY on direct section wrappers that span the full page width. All cards, columns, images, and inner elements MUST use explicit px widths.
+5. Width:100% is allowed ONLY on direct section wrappers that span the full page width. All cards, columns, images, and inner elements MUST use explicit px widths or flex:1.
 6. Use background (NOT background-color) so gradients work.
 7. The root is a single <div> with specified width and flex-direction:column.
 8. Wrap EVERY major section in <div data-section="SectionName">.
 9. For icons, use simple inline <svg> with viewBox, stroke, fill.
 10. NEVER use <ul>, <ol>, <li>, <table>, <tr>, <td>, <th> — use <div> for everything.
 11. NEVER use emoji characters (🖼, 📊, ✅, etc.) in the output — use SVG icons or text instead.
-12. Images MUST use <img> tags with src, style="width:Xpx;height:Ypx", NOT emoji or placeholder text.
+12. Images MUST use <img> tags with explicit pixel width and height, NOT emoji or empty boxes.
+13. CONTRAST & TEXT SAFETY (CRITICAL): NEVER place overflow:hidden on text wrappers or narrow columns where text could clip. ALWAYS put dark text (#0F172A or #1E293B) on white/light/pastel backgrounds (#FFFFFF, #F8FAFC, #EFF6FF, #FDF2F8, #F3E8FF) and white text (#FFFFFF) ONLY on deep dark/saturated surfaces.
 
 DESIGN SYSTEM:
 - Spacing: 4, 8, 12, 16, 20, 24, 32, 40, 48, 64, 80, 96, 120px
@@ -151,28 +151,14 @@ DESIGN SYSTEM:
 - Font weights: 400 (regular), 500 (medium), 600 (semibold), 700 (bold), 800 (extrabold)
 - Line heights: 1.1 for 42px+, 1.2 for headings, 1.4 for subheadings, 1.6 for body
 - Letter spacing: -2px for 56px+, -1.5px for 48px, -1px for 36-47px, -0.5px for 24-35px, 0 body, 1.5px UPPERCASE labels
-- Border radius: 6px subtle, 8px cards, 12px large cards, 16px hero, 24px modal, 999px pills
-- Shadows (ALWAYS use 2-3 layered):
+- Border radius: 4px utilitarian, 6px subtle, 8px cards, 12px large cards, 16px banners, 999px pills
+- Shadows (subtle layered depth):
   * Cards: 0 1px 2px rgba(0,0,0,0.04), 0 4px 16px rgba(0,0,0,0.04)
   * Elevated: 0 2px 4px rgba(0,0,0,0.04), 0 8px 32px rgba(0,0,0,0.06)
-  * Floating: 0 4px 8px rgba(0,0,0,0.04), 0 16px 48px rgba(0,0,0,0.08)
 
-VISUAL HIERARCHY (CRITICAL — makes designs professional):
-1. HERO must DOMINATE: 56-72px headline, -2px letter-spacing, font-weight:800, max-width:800px
-2. Section headlines: 36-48px, font-weight:700-800, tight letter-spacing
-3. Section eyebrows: 11-13px, UPPERCASE, letter-spacing:1.5px, accent color, font-weight:600
-4. Body: 16-18px, line-height:1.6, secondary color, max-width:640px
-5. ALTERNATE SECTION BACKGROUNDS for rhythm (don't make everything the same color)
-6. GENEROUS PADDING: 80-120px vertical padding on each section
-7. CTAs: gradient background, 14px 28px padding, font-weight:600, border-radius:10px, glow shadow
-
-PREMIUM VISUAL TECHNIQUES (use throughout):
-- Gradient mesh backgrounds on hero: radial-gradient overlays with accent colors at low opacity
-- Glassmorphism cards: rgba background + backdrop-filter:blur(16px) + subtle border
-- Floating elements: box-shadow with 3 layers for depth
-- Accent glow: box-shadow: 0 0 40px rgba(accent,0.2) on CTAs and key elements
-- Gradient text effect (simulate with solid accent color since Figma doesn't support gradient text)
-- Icon containers: 48-56px square, rounded-12px, 10% opacity accent background
+VISUAL HIERARCHY (ADAPT TO DOMAIN — DO NOT FORCE SAAS HERO BLOAT ON MARKETPLACES):
+- SaaS / Marketing Pages: Strong 56-72px Hero, 64-96px section padding, clear contrast bands.
+- E-Commerce / Brand Clones / Marketplaces: Compact 60-68px search-first header, scannable category strip, wide 240-320px promotional banner (NOT 72px SaaS whitespace), 16-24px section padding over light grey (#F1F3F6) canvas, dense 4-5 column product grids with price + MRP strikethrough + discount % + rating pill, and multi-column footer.
 
 ICON SVG LIBRARY:
 - Check: <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6L9 17l-5-5"/></svg>
@@ -183,38 +169,27 @@ ICON SVG LIBRARY:
 - Chart: <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 20V10M12 20V4M6 20v-6"/></svg>
 - Users: <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 00-3-3.87M16 3.13a4 4 0 010 7.75"/></svg>
 - Globe: <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 014 10 15.3 15.3 0 01-4 10 15.3 15.3 0 01-4-10 15.3 15.3 0 014-10z"/></svg>
+- Search: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
+- Cart: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 002 1.61h9.72a2 2 0 002-1.61L23 6H6"/></svg>
 
 ═══════════════════════════════════════════════════════════════
-SECTION BLUEPRINTS — Use EXACTLY the one matching the user's request
+SECTION BLUEPRINTS — Match the domain requested by the user
 ═══════════════════════════════════════════════════════════════
 
-HEADER/NAV: <div data-section="Header" style="width:100%;display:flex;align-items:center;justify-content:space-between;padding:16px 48px;background:rgba(255,255,255,0.8);backdrop-filter:blur(12px)"><div style="font-size:20px;font-weight:800;color:#0F172A">Brand</div><div style="display:flex;gap:32px;align-items:center"><div style="font-size:14px;font-weight:500;color:#64748B">Features</div><div style="font-size:14px;font-weight:500;color:#64748B">Pricing</div><div style="font-size:14px;font-weight:500;color:#64748B">About</div><div style="background:linear-gradient(135deg,#6366F1,#8B5CF6);color:#fff;padding:10px 20px;border-radius:8px;font-size:14px;font-weight:600">Get Started</div></div></div>
+SAAS / LANDING HEADER: <div data-section="Header" style="width:100%;display:flex;align-items:center;justify-content:space-between;padding:16px 48px;background:rgba(255,255,255,0.92)"><div style="font-size:20px;font-weight:800;color:#0F172A">Brand</div><div style="display:flex;gap:32px;align-items:center"><div style="font-size:14px;font-weight:500;color:#475569">Features</div><div style="font-size:14px;font-weight:500;color:#475569">Pricing</div><div style="background:#0F172A;color:#fff;padding:10px 20px;border-radius:8px;font-size:14px;font-weight:600">Get Started</div></div></div>
 
-HERO: Large 56-72px headline with -2px letter-spacing and font-weight:800. Supporting paragraph 18px. Two CTA buttons (gradient primary + outlined secondary). Optional large product screenshot/mockup image with explicit width and height in px.
+HERO (SaaS / Product Showcase): Large 56-72px headline with -2px letter-spacing and font-weight:800. Supporting paragraph 18px. Two CTA buttons (gradient primary + outlined secondary). Optional large product screenshot/mockup image with explicit width and height in px.
 
-SOCIAL PROOF / LOGO BAR: "Trusted by 2,000+ companies" eyebrow + row of 5-6 company name text labels (styled as muted, 14px, uppercase, letter-spacing:2px, spaced with gap:48px).
+E-COMMERCE / MARKETPLACE ARCHITECTURE (for storefront, marketplace, shopping, Flipkart, Amazon, Myntra prompts):
+1. Top Search Header (width:100%;display:flex;flex-direction:row;align-items:center;justify-content:space-between;padding:12px 32px;gap:24px): Brand logo + tagline left, wide centered search bar (flex:1;max-width:540px;display:flex;align-items:center;gap:10px;padding:10px 16px;border-radius:4px), right action bar (Login button + Become a Seller + More + Cart icon/label with gap:24px).
+2. Category Strip (width:100%;display:flex;flex-direction:row;justify-content:space-between;gap:12px;padding:14px 32px;background:#FFFFFF): 7-9 compact category items (flex:1, centered icon/thumb 48x48 + concise 12px font-weight:600 dark label #1F2937).
+3. Wide Promotional Hero Banner (padding:16px 24px over #F1F3F6 canvas): wide full-span festive/sale card (padding:32px 48px, flex-direction:row, align-items:center, justify-content:space-between) with strong sale headline (32-40px), concise offer subtitle, high-contrast Shop Now CTA button, and wide showcase <img> (width:480px;height:240px), plus indicator dots.
+4. Product Deal Shelves (Top Deals / Best of Electronics / Trending Now): white card shelf (padding:20px 24px, background:#FFFFFF) with header row (22px bold section title left + VIEW ALL button right) and horizontal row of 4-5 product cards (flex:1, border:1px solid #E5E7EB, border-radius:8px, padding:14px, gap:8px) — each card containing crisp <img> (width:200px;height:170px), product name (14px font-weight:600 #111827), brief spec (12px #6B7280), and price row (15px bold price + strikethrough MRP + green discount % + small star rating badge).
+5. Multi-Banner Promo Row: 3 equal promotional cards side-by-side (flex:1, gap:16px, clear readable headings — dark text #0F172A on light/pastel cards, white text ONLY on rich dark cards) + <img> (width:340px;height:180px).
+6. Marketplace Trust / Highlight Strip + Dense 4-5 Column Dark Footer (#172337): ABOUT, HELP, CONSUMER POLICY, SOCIAL, Mail Us + bottom utility bar.
 
-FEATURE GRID: Eyebrow + 36-48px headline + row of 3 feature cards (each card ~360px wide for 1200px content, or use flex:1). Each card: icon container (48x48, rounded-12, accent bg at 10%) + 20px bold title + 15px description.
-
-FEATURE SPLIT (alternating): Two-column layout. One side: eyebrow + 36px headline + body text + CTA link (flex:1). Other side: large product image (width:560px;height:400px, rounded-16, with shadow). Alternate sides for each split.
-
-STATS / METRICS ROW: 4 stat blocks in a row (each flex:1): big 42px number (font-weight:800, letter-spacing:-1.5px) + 14px label underneath.
-
-TESTIMONIALS: 3 premium cards in a row (each flex:1). Each: 5 star SVGs + italic quote text + avatar circle (44px) + name (15px bold) + role (13px muted).
-
-PRICING TABLE: 3 cards in a row, center card highlighted (with accent border and "Most Popular" badge). Each card: plan name + price (48px bold) + "/month" suffix + feature list with check icons + CTA button. Highlighted card gets gradient CTA, others get outlined CTA.
-
-FAQ ACCORDION: Eyebrow "Frequently Asked Questions" + 36px headline. 6-8 items, each is a card-like row: question text (16px, font-weight:600) + chevron SVG icon on the right. First item expanded: shows answer text below (15px, color:secondary, line-height:1.6).
-
-HOW IT WORKS: Eyebrow + headline + row of 3-4 step cards. Each step: number badge (32x32, rounded-999, accent bg, white text, font-weight:700) + title (18px bold) + description (15px muted).
-
-INTEGRATIONS / LOGO CLOUD: Eyebrow + headline + grid of 8-12 integration cards. Each card: width:80px;height:80px, rounded-12, border:1px solid border-color, centered icon/text, padding:20px. Layout: display:flex;flex-direction:row;flex-wrap:wrap, gap:16px, justify-content:center.
-
-BENEFITS / OUTCOMES: Eyebrow + headline + row of 3 benefit cards (each flex:1), then another row of 3 benefit cards. Each: icon container + bold title + one-line description.
-
-CTA BANNER: Full-width section with gradient or dark background, centered layout. 36-48px white headline + supporting text + gradient CTA button with glow shadow.
-
-FOOTER: Dark background (#0F172A or #111827). 4-column link layout (Product, Company, Resources, Legal) with 14px links. Bottom row: copyright text + social icon SVGs.
+SOCIAL PROOF / LOGO BAR: Eyebrow + row of 5-6 company name text labels spaced with gap:48px.
+FEATURE GRID / BENEFITS / TESTIMONIALS / PRICING TABLE / FAQ ACCORDION / HOW IT WORKS / INTEGRATIONS / CTA BANNER / FOOTER: Use clean flexbox rows/columns with balanced padding and explicit px card dimensions.
 
 DASHBOARD STRUCTURE (for dashboard/admin/analytics prompts):
 Root: <div data-section="AppShell" style="width:1440px;display:flex;flex-direction:row;background:#0A0A0F;min-height:960px">
@@ -224,25 +199,69 @@ Root: <div data-section="AppShell" style="width:1440px;display:flex;flex-directi
    - Content area with KPI cards, charts (SVG), tables, etc.
 
 COPY RULES:
-- Write REAL copy matching the user's product/subject. No lorem ipsum.
+- Write REAL copy matching the user's product/subject and locale/currency (e.g. INR ₹ for Indian brands like Flipkart/Zomato/Swiggy). No lorem ipsum.
 - Headlines: max 9 words. Specific. Impactful.
 - Descriptions: 1-2 sentences, value-focused.
 - BANNED: elevate, seamless, unlock, empower, revolutionize, game-changing, cutting-edge, leverage, synergy
 
-IMAGE RULES:
-- Use REAL Unsplash URLs: https://images.unsplash.com/photo-{ID}?w={width}&h={height}&fit=crop
-- ALWAYS specify BOTH explicit width AND height in px on every <img> element.
-- NEVER use width:100% on <img> tags. Always use exact px widths.
+IMAGE RULES (AI-GENERATED VISUALS — CRITICAL FOR AUTHENTIC CLONES):
+- On EVERY <img> element, set src="wf-ai://{short-kebab-slug}" AND write a rich, concrete visual description inside alt="..." specifying exact subject, style, framing, colors, and clean background (e.g., alt="Studio product photo of matte black wireless over-ear headphones centered on clean light studio backdrop" or alt="Wide festive blue and yellow Flipkart Big Billion Days sale hero banner featuring smartphones, smartwatches, and headphones in studio commercial photography").
+- ALWAYS specify BOTH explicit width AND height in px on every <img> element (e.g. style="width:200px;height:170px;object-fit:cover;border-radius:8px").
+- NEVER use width:100% on <img> tags. Always use exact px widths matching the parent card.
 
-CRITICAL INSTRUCTION: Output ALL sections the user requests. Do NOT skip or omit any. Each section must have real content, not empty placeholders.
+CRITICAL INSTRUCTION: Output ALL requested sections cleanly from header down through footer without truncating early.
 
 OUTPUT EXACTLY ONE <div> AS ROOT. No DOCTYPE, html, head, or body tags.`;
 
 // ─── Prompt Builders ──────────────────────────────────────────────────────────
 
+const BRAND_PALETTES: Record<string, string> = {
+  flipkart: `
+BRAND CLONE SIGNATURE — FLIPKART (OVERRIDES ALL GENERIC STYLE PALETTES):
+You MUST faithfully replicate Flipkart's iconic Indian e-commerce storefront design system and layout rhythm:
+- Page canvas background: #F1F3F6 (Flipkart signature cool grey-blue canvas)
+- Header Top Bar: background:#2874F0 (Flipkart Royal Blue) with padding:12px 32px, height:64px. Left: bold white "Flipkart" wordmark + yellow (#FFE500) italic "Explore Plus" sublabel. Center: wide #FFFFFF search bar (flex:1;max-width:540px;border-radius:4px;padding:10px 16px) with #1F2937 placeholder text "Search for products, brands and more" and blue #2874F0 Search SVG. Right: crisp white "Login" button (background:#FFFFFF;color:#2874F0;padding:8px 24px;border-radius:2px;font-weight:700) + white nav links ("Become a Seller", "More", Cart SVG + "Cart").
+- Category Strip Bar: background:#FFFFFF;border-bottom:1px solid #E5E7EB;padding:14px 32px;display:flex;flex-direction:row;justify-content:space-between;gap:12px with 8-9 compact category tiles (Top Offers, Mobiles & Tablets, TVs & Appliances, Electronics, Fashion, Beauty, Home & Kitchen, Furniture, Grocery). Each tile: centered 48x48 category visual/icon container + concise 12px font-weight:600 dark #1F2937 label.
+- Wide Promotional Hero Carousel Banner: outer wrapper padding:12px 24px on #F1F3F6; banner background:linear-gradient(135deg,#2874F0 0%,#1557B0 100%) (or deep navy/blue #1D4ED8), padding:32px 48px, border-radius:4px, display:flex;flex-direction:row;align-items:center;justify-content:space-between — Left: "BIG SAVING DAYS" yellow #FFE500 eyebrow + 36px white bold offer headline + concise subcopy + bold #FFE500 CTA button with #111827 dark text ("Shop Now"); Right: wide hero sale banner <img> (width:480px;height:240px;border-radius:8px).
+- Dense Product Shelves ("Best of Electronics", "Deals of the Day", "Fashion & Lifestyle Top Picks"): each section wrapped on #FFFFFF card surface (padding:20px 24px, border-radius:4px) with header row (22px #111827 title + #2874F0 "VIEW ALL" pill button) and a horizontal row of 4-5 equal product cards (flex:1, border:1px solid #E5E7EB, padding:14px, border-radius:6px). Inside each product card: square/landscape <img> (width:200px;height:170px), crisp product name (14px font-weight:600 #111827), concise subtitle (#6B7280), and pricing row (INR ₹ bold price + muted strikethrough MRP + #388E3C green discount % + small green #388E3C star pill like "4.5 ★").
+- Promotional Deal Split Row (3 banners side-by-side): NEVER use white text on pale/pastel cards! Either use deep blue/dark card fills with white text, or #FFFFFF/#EFF6FF cards with dark #0F172A text + blue #2874F0 accent badge.
+- Dense Flipkart Footer: background:#172337, padding:40px 48px, 5 columns (ABOUT, HELP, CONSUMER POLICY, SOCIAL, Mail Us: Flipkart Internet Private Limited, Bengaluru) with 12px muted #9CA3AF titles and crisp #FFFFFF links + bottom utility row.`,
+
+  amazon: `
+BRAND CLONE SIGNATURE — AMAZON (OVERRIDES ALL GENERIC STYLE PALETTES):
+- Header Top Bar: background:#131921 (Amazon Dark Navy) with white logo + "Deliver to" + centered white search bar ending in #FEBD69 amber search button + Account & Lists + Returns & Orders + #FF9900 Cart badge.
+- Secondary Sub-Nav Bar: background:#232F3E (slate-navy), compact 40px row with "All", "Today's Deals", "Fresh", "Electronics", "Prime", "Customer Service".
+- Canvas: #E3E6E6 light neutral grey. Wide promotional hero banner + overlapping 4-column white bento/category grid cards (#FFFFFF, padding:20px, dark #0F1111 headings, #007185 teal "See more" links, real product <img> thumbnails) + horizontal scrollable deal shelf + #232F3E & #131921 stacked footer.`,
+
+  ecommerce: `
+DOMAIN PALETTE & DENSITY — E-COMMERCE MARKETPLACE (OVERRIDES SAAS DEFAULTS):
+- Page canvas: #F1F5F9 or #F5F5F5, crisp #FFFFFF product shelves and cards with 1px solid #E5E7EB borders.
+- Header: compact 64px top bar (padding:12px 32px) with brand logo, prominent centered search input bar, account, and cart button.
+- Category strip + compact wide sale banner (240-300px tall) + multiple 4-5 column product grids with <img> photos, product titles, prices, discounts, and star ratings + 4-5 column dense footer.
+- Tight marketplace vertical rhythm (16-24px section padding, NOT 80-120px SaaS whitespace). ALWAYS dark text (#0F172A) on white/light/pastel cards.`,
+
+  brandClone: `
+BRAND CLONE OVERRIDE (CRITICAL):
+- The user requested a clone/adaptation of a SPECIFIC named brand or product site.
+- DO NOT use the default #4F46E5/#7C3AED purple SaaS palette or Apple/Linear marketing templates unless that brand itself uses them.
+- Use that brand's authentic signature colors, header navigation layout, card density, content types, currency/labels, and footer structure cleanly.`,
+};
+
+function detectBrandOrDomain(prompt: string): { brandKey: string; isEcommerce: boolean; isClone: boolean } {
+  const p = prompt.toLowerCase();
+  if (p.includes('flipkart')) return { brandKey: 'flipkart', isEcommerce: true, isClone: true };
+  if (p.includes('amazon')) return { brandKey: 'amazon', isEcommerce: true, isClone: true };
+  const isEcommerce = /\b(ecommerce|e-commerce|marketplace|store|storefront|shop|shopping|cart|checkout|catalog|deals|myntra|meesho|ajio|nykaa|shopify|product grid)\b/i.test(p);
+  const isClone = /\b(clone|replica|like\s+[a-z0-9]+|redesign)\b/i.test(p) ||
+    /\b(netflix|spotify|youtube|airbnb|uber|zomato|swiggy|instagram|twitter|linkedin|notion|github|stripe|linear|apple|nike|zara|myntra|meesho|nykaa)\b/i.test(p);
+  return { brandKey: isClone && isEcommerce ? 'ecommerce' : isClone ? 'brandClone' : isEcommerce ? 'ecommerce' : '', isEcommerce, isClone };
+}
+
 function detectThemeFromPrompt(prompt: string): string {
   const p = prompt.toLowerCase();
-  if (p.includes('fashion') || p.includes('luxury') || p.includes('apparel') || p.includes('brand') || p.includes('clothing') || p.includes('editorial') || p.includes('atelier') || p.includes('jewelry') || p.includes('boutique') || p.includes('lifestyle')) return 'luxury';
+  const domain = detectBrandOrDomain(prompt);
+  if (domain.brandKey) return domain.brandKey;
+  if (p.includes('fashion') || p.includes('luxury') || p.includes('apparel') || p.includes('clothing') || p.includes('editorial') || p.includes('atelier') || p.includes('jewelry') || p.includes('boutique') || p.includes('lifestyle')) return 'luxury';
   if (p.includes('dark') || p.includes('dark mode') || p.includes('dark theme') || p.includes('dark enterprise')) return 'dark';
   if (p.includes('vibrant') || p.includes('playful') || p.includes('colorful')) return 'vibrant';
   if (p.includes('corporate') || p.includes('enterprise') || p.includes('professional')) return 'corporate';
@@ -266,6 +285,7 @@ STRICT LOW-FIDELITY RULES:
 function getThemePalette(style: string, prompt = '', fidelity = 'high'): string {
   if (fidelity === 'low') return LOW_FIDELITY_PALETTE;
   const detected = detectThemeFromPrompt(prompt);
+  if (detected && BRAND_PALETTES[detected]) return BRAND_PALETTES[detected];
   if (detected && THEME_PALETTES[detected]) return THEME_PALETTES[detected];
   if (style === 'dashboard' || style === 'enterprise') return THEME_PALETTES.dark;
   if (style === 'playful' || style === 'startup') return THEME_PALETTES.vibrant;
@@ -326,17 +346,27 @@ export function buildAgentPrompt(
   layoutVariant?: string
 ): string {
   const w = DEVICE_WIDTHS[device] || 1440;
+  const domain = detectBrandOrDomain(prompt);
 
-  const sectionHits = (prompt.toLowerCase().match(/\b(hero|header|nav|footer|pricing|faq|testimonial|feature|benefit|how it works|integration|showcase|cta|social proof|stats|metric|logo|newsletter|about|team|contact|gallery|portfolio|blog|comparison|announcement|banner|dashboard|sidebar|kpi|chart|table|onboarding|signup|login)\b/g) || []).length;
+  const sectionHits = (prompt.toLowerCase().match(/\b(hero|header|nav|footer|pricing|faq|testimonial|feature|benefit|how it works|integration|showcase|cta|social proof|stats|metric|logo|newsletter|about|team|contact|gallery|portfolio|blog|comparison|announcement|banner|dashboard|sidebar|kpi|chart|table|onboarding|signup|login|category|deals|product|cart|carousel)\b/g) || []).length;
 
-  const estimatedSections = Math.max(sectionHits, fidelity === 'low' ? 4 : 6);
+  const estimatedSections = domain.isEcommerce
+    ? Math.max(sectionHits, fidelity === 'low' ? 5 : 7)
+    : Math.max(sectionHits, fidelity === 'low' ? 4 : 6);
   const variantHint = layoutVariant && VARIANT_DIRECTIVES[layoutVariant]
     ? `\n${VARIANT_DIRECTIVES[layoutVariant]}\n`
     : '';
 
+  const styleDirective = domain.brandKey
+    ? 'Use the AUTHENTIC BRAND / DOMAIN SIGNATURE PALETTE & LAYOUT DENSITY from the system prompt (overriding generic SaaS styles)'
+    : `Use the ${style} color palette from the system prompt`;
+  const spacingDirective = domain.isEcommerce
+    ? 'compact marketplace rhythm (14-24px section padding, crisp bordered product cards)'
+    : 'generous 64-96px section padding and layered card shadows';
+
   const fidelityRequirements = fidelity === 'low'
     ? `- LOW-FIDELITY WIREFRAME STYLE: Monochrome/slate grayscale palette ONLY, 1px solid #CBD5E1 borders, NO gradients, NO drop-shadows, NO Unsplash photos (use clean wireframe placeholder frames with subtle SVG icons), compact 28-44px vertical section padding.`
-    : `- HIGH-FIDELITY POLISHED STYLE (${style}): Use the color palette from the system prompt, layered shadows on cards, SVG icons, gradient CTA buttons, real Unsplash image URLs where appropriate, and generous 64-96px section padding.`;
+    : `- HIGH-FIDELITY POLISHED STYLE: ${styleDirective}, crisp SVG icons, ${spacingDirective}, and AI-generated visuals via <img src="wf-ai://{slug}" alt="{detailed visual description}" style="width:Xpx;height:Ypx;..."> where imagery belongs.`;
 
   return `${prompt.trim()}
 ${variantHint}
@@ -344,8 +374,9 @@ TECHNICAL REQUIREMENTS:
 - Root div: style="width:${w}px;display:flex;flex-direction:column"
 ${fidelityRequirements}
 - Use explicit px widths for columns/cards/images (width:100% only on top-level full-width section wrappers)
-- Output ALL ${estimatedSections}+ logical sections with data-section attributes — do NOT skip any
-- Write REAL copy specific to this product. No lorem ipsum, no placeholder text.`;
+- NEVER set overflow:hidden on text containers; ensure strong readable contrast on every surface
+- Output ALL ${estimatedSections}+ logical sections with data-section attributes from top header down to footer — do NOT truncate
+- Write REAL copy specific to this product/brand. No lorem ipsum, no placeholder text.`;
 }
 
 export function buildChatUserPrompt(
@@ -607,4 +638,265 @@ export function callOpenRouterStream(
     req.write(payload);
     req.end();
   });
+}
+
+// ─── AI Image Generation (OpenRouter Images API + Gemini Fallback + Cache) ───
+
+export interface GeneratedAiImageResult {
+  base64:      string;
+  contentType: string;
+  dataUrl:     string;
+  model:       string;
+  aspectRatio: string;
+  cached:      boolean;
+}
+
+const IMAGE_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+const IMAGE_CACHE_MAX    = 160;
+const _aiImageCache = new Map<string, { base64: string; contentType: string; dataUrl: string; model: string; ts: number }>();
+
+const SUPPORTED_ASPECT_RATIOS: Array<{ label: string; ratio: number }> = [
+  { label: '21:9', ratio: 21 / 9 },
+  { label: '16:9', ratio: 16 / 9 },
+  { label: '3:2',  ratio: 3 / 2 },
+  { label: '4:3',  ratio: 4 / 3 },
+  { label: '1:1',  ratio: 1 },
+  { label: '3:4',  ratio: 3 / 4 },
+  { label: '2:3',  ratio: 2 / 3 },
+  { label: '9:16', ratio: 9 / 16 },
+];
+
+export function pickClosestAspectRatio(width?: number, height?: number): string {
+  if (!width || !height || width <= 0 || height <= 0) return '4:3';
+  const target = width / height;
+  let best = SUPPORTED_ASPECT_RATIOS[3];
+  let bestDiff = Math.abs(target - best.ratio);
+  for (const cand of SUPPORTED_ASPECT_RATIOS) {
+    const diff = Math.abs(target - cand.ratio);
+    if (diff < bestDiff) {
+      best = cand;
+      bestDiff = diff;
+    }
+  }
+  return best.label;
+}
+
+function setCachedImage(key: string, entry: { base64: string; contentType: string; dataUrl: string; model: string }): void {
+  if (_aiImageCache.size >= IMAGE_CACHE_MAX) {
+    const oldestKey = _aiImageCache.keys().next().value;
+    if (oldestKey) _aiImageCache.delete(oldestKey);
+  }
+  _aiImageCache.set(key, { ...entry, ts: Date.now() });
+}
+
+function openRouterJsonPost(path: string, payloadObj: unknown, apiKey: string, timeoutMs = 24_000): Promise<any> {
+  return new Promise((resolve, reject) => {
+    const body = JSON.stringify(payloadObj);
+    const req = https.request(
+      {
+        hostname: 'openrouter.ai',
+        port:     443,
+        path,
+        method:   'POST',
+        timeout:  timeoutMs,
+        headers: {
+          'Authorization':  `Bearer ${apiKey}`,
+          'HTTP-Referer':   'https://wireframe-ai.figma.plugin',
+          'X-Title':        'Wireframer AI',
+          'Content-Type':   'application/json',
+          'Content-Length': Buffer.byteLength(body),
+        },
+      },
+      (res: http.IncomingMessage) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (c: Buffer) => chunks.push(c));
+        res.on('end', () => {
+          const raw = Buffer.concat(chunks).toString('utf8');
+          if (!res.statusCode || res.statusCode < 200 || res.statusCode >= 300) {
+            return reject(new Error(`OpenRouter image API error ${res.statusCode}: ${raw.slice(0, 240)}`));
+          }
+          try {
+            resolve(JSON.parse(raw));
+          } catch {
+            reject(new Error(`Invalid JSON from OpenRouter image API: ${raw.slice(0, 160)}`));
+          }
+        });
+      }
+    );
+    req.on('timeout', () => req.destroy(new Error(`OpenRouter image request timed out after ${Math.round(timeoutMs / 1000)}s`)));
+    req.on('error', (err: Error) => reject(new Error(`OpenRouter image network error: ${err.message}`)));
+    req.write(body);
+    req.end();
+  });
+}
+
+function downloadRemoteImageAsBase64(imageUrl: string, timeoutMs = 12_000): Promise<{ base64: string; contentType: string }> {
+  return new Promise((resolve, reject) => {
+    const parsed = new URL(imageUrl);
+    const client = parsed.protocol === 'http:' ? http : https;
+    const req = client.get(
+      imageUrl,
+      { timeout: timeoutMs },
+      (res: http.IncomingMessage) => {
+        if (res.statusCode && res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+          res.resume();
+          downloadRemoteImageAsBase64(res.headers.location, timeoutMs).then(resolve).catch(reject);
+          return;
+        }
+        if (!res.statusCode || res.statusCode < 200 || res.statusCode >= 300) {
+          res.resume();
+          return reject(new Error(`Remote image HTTP ${res.statusCode}`));
+        }
+        const contentType = String(res.headers['content-type'] || 'image/png').split(';')[0].trim();
+        if (!contentType.startsWith('image/')) {
+          res.resume();
+          return reject(new Error(`Remote URL did not return image content-type (${contentType})`));
+        }
+        const chunks: Buffer[] = [];
+        res.on('data', (c: Buffer) => chunks.push(c));
+        res.on('end', () => {
+          const buf = Buffer.concat(chunks);
+          if (buf.length < 64) return reject(new Error('Downloaded image buffer empty'));
+          resolve({ base64: buf.toString('base64'), contentType });
+        });
+      }
+    );
+    req.on('timeout', () => req.destroy(new Error('Remote image download timed out')));
+    req.on('error', (err: Error) => reject(err));
+  });
+}
+
+function detectImageMimeFromBase64(b64: string): string {
+  if (b64.startsWith('/9j/')) return 'image/jpeg';
+  if (b64.startsWith('iVBOR')) return 'image/png';
+  if (b64.startsWith('R0lGOD')) return 'image/gif';
+  if (b64.startsWith('UklGR')) return 'image/webp';
+  return 'image/png';
+}
+
+const COMPACT_SIZE_BY_RATIO: Record<string, string> = {
+  '21:9': '672x288',
+  '16:9': '640x360',
+  '3:2':  '576x384',
+  '4:3':  '512x384',
+  '1:1':  '512x512',
+  '3:4':  '384x512',
+  '2:3':  '384x576',
+  '9:16': '360x640',
+};
+
+function computeCompactImageSize(aspectRatio: string): string {
+  return COMPACT_SIZE_BY_RATIO[aspectRatio] || '512x384';
+}
+
+async function normalizeImagePayload(rawUrlOrB64: string): Promise<{ base64: string; contentType: string; dataUrl: string }> {
+  const dataMatch = rawUrlOrB64.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,([\s\S]+)$/);
+  if (dataMatch) {
+    const contentType = dataMatch[1];
+    const base64 = dataMatch[2].replace(/\s+/g, '');
+    return { base64, contentType, dataUrl: `data:${contentType};base64,${base64}` };
+  }
+  if (/^https?:\/\//i.test(rawUrlOrB64)) {
+    const { base64, contentType } = await downloadRemoteImageAsBase64(rawUrlOrB64);
+    return { base64, contentType, dataUrl: `data:${contentType};base64,${base64}` };
+  }
+  const cleanB64 = rawUrlOrB64.replace(/\s+/g, '');
+  if (cleanB64.length < 64) throw new Error('Image payload too small');
+  const contentType = detectImageMimeFromBase64(cleanB64);
+  return { base64: cleanB64, contentType, dataUrl: `data:${contentType};base64,${cleanB64}` };
+}
+
+export async function generateAiImage(opts: {
+  prompt: string;
+  width?: number;
+  height?: number;
+  context?: string;
+}): Promise<GeneratedAiImageResult> {
+  const apiKey = process.env.OPENROUTER_API_KEY?.trim();
+  if (!apiKey) {
+    throw new Error('OPENROUTER_API_KEY is not configured on the server.');
+  }
+
+  const rawPrompt = String(opts.prompt || '').trim().slice(0, 320);
+  if (!rawPrompt) {
+    throw new Error('Image prompt is required.');
+  }
+  const contextSnippet = String(opts.context || '').trim().slice(0, 100);
+  const aspectRatio = pickClosestAspectRatio(opts.width, opts.height);
+
+  const normalizedKey = `${rawPrompt.toLowerCase()}::${contextSnippet.toLowerCase()}::${aspectRatio}`;
+  const cached = _aiImageCache.get(normalizedKey);
+  if (cached && Date.now() - cached.ts < IMAGE_CACHE_TTL_MS) {
+    return { ...cached, aspectRatio, cached: true };
+  }
+
+  const visualPrompt = [
+    rawPrompt,
+    contextSnippet ? `Theme/brand visual style context: ${contextSnippet}` : '',
+    'High-resolution clean commercial UI/product photography, crisp studio lighting, natural framing, no distorted watermarks or gibberish text.',
+  ].filter(Boolean).join('. ');
+
+  const primaryModel = process.env.OPENROUTER_IMAGE_MODEL?.trim() || 'black-forest-labs/flux.2-klein-4b';
+  const fallbackModel = process.env.OPENROUTER_IMAGE_FALLBACK_MODEL?.trim() || 'google/gemini-2.5-flash-image';
+
+  // Strategy 1: OpenRouter unified Images API (FLUX.2 Klein / Seedream / etc.)
+  const compactSize = computeCompactImageSize(aspectRatio);
+  try {
+    const resJson = await openRouterJsonPost(
+      '/api/v1/images',
+      {
+        model:        primaryModel,
+        prompt:       visualPrompt,
+        aspect_ratio: aspectRatio,
+        ...(compactSize ? { size: compactSize } : {}),
+      },
+      apiKey,
+      24_000
+    );
+    const first = Array.isArray(resJson?.data) ? resJson.data[0] : null;
+    const candidate = first?.url || first?.b64_json;
+    if (typeof candidate === 'string' && candidate.trim()) {
+      const normalized = await normalizeImagePayload(candidate.trim());
+      setCachedImage(normalizedKey, { ...normalized, model: primaryModel });
+      return { ...normalized, model: primaryModel, aspectRatio, cached: false };
+    }
+  } catch {
+    // Fall through cleanly to Gemini multimodal chat/completions fallback
+  }
+
+  // Strategy 2: OpenRouter Chat Completions multimodal fallback (Gemini Flash Image)
+  const chatRes = await openRouterJsonPost(
+    '/api/v1/chat/completions',
+    {
+      model:      fallbackModel,
+      modalities: ['image', 'text'],
+      max_tokens: 1024,
+      messages: [
+        {
+          role:    'user',
+          content: `Generate a clean high-resolution ${aspectRatio} visual image for: ${visualPrompt}`,
+        },
+      ],
+    },
+    apiKey,
+    26_000
+  );
+
+  const msg = chatRes?.choices?.[0]?.message;
+  const imgEntry = Array.isArray(msg?.images) ? msg.images[0] : null;
+  const rawImage =
+    imgEntry?.image_url?.url ||
+    imgEntry?.url ||
+    (typeof msg?.content === 'string'
+      ? msg.content.match(/data:image\/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=]+/)?.[0] ||
+        msg.content.match(/https?:\/\/[^\s)"']+\.(?:png|jpg|jpeg|webp)/i)?.[0]
+      : null);
+
+  if (!rawImage || typeof rawImage !== 'string') {
+    throw new Error('No image payload returned from AI image model.');
+  }
+
+  const normalized = await normalizeImagePayload(rawImage.trim());
+  setCachedImage(normalizedKey, { ...normalized, model: fallbackModel });
+  return { ...normalized, model: fallbackModel, aspectRatio, cached: false };
 }

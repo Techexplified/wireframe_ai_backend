@@ -302,7 +302,7 @@
 
 import { Request, Response } from 'express';
 import { holdCredits, claimBatchVariantHold, releaseHeldCredits } from '../credits/credit.service';
-import { callOpenRouterStream } from './ai.service';
+import { callOpenRouterStream, generateAiImage } from './ai.service';
 import { logAiRequest, computeCostUSD } from './ai.telemetry';
 import { incrementDailyTokenUsage } from './middleware/ai.quota.middleware';
 import { resolveModel } from './ai.router';
@@ -550,4 +550,61 @@ const MODEL_DISPLAY_NAMES: Record<string, string> = {
 
 function modelDisplayName(modelKey: string): string {
   return MODEL_DISPLAY_NAMES[modelKey] || modelKey;
+}
+
+// ── POST /api/features/image/generate ─────────────────────────────────────────
+// Lightweight authenticated endpoint that turns an HTML <img> alt/prompt into
+// an AI-generated raster image (base64 dataUrl) via OpenRouter. Includes a
+// per-user 60s burst cap so generating multiple cards per wireframe never hits
+// the 1-req/30s wireframe generation rate limiter.
+
+const _imageBurstMap = new Map<string, number[]>();
+const IMAGE_BURST_WINDOW_MS = 60_000;
+
+export async function generateImageHandler(
+  req: Request,
+  res: Response
+): Promise<void> {
+  const figmaUserId = req.figmaUserId;
+  const plan = req.planState?.plan || 'free';
+  const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt.trim() : '';
+  const width  = typeof req.body?.width === 'number' ? req.body.width : undefined;
+  const height = typeof req.body?.height === 'number' ? req.body.height : undefined;
+  const context = typeof req.body?.context === 'string' ? req.body.context.trim() : undefined;
+
+  if (!prompt) {
+    throw new BadRequestError('prompt is required and must be a non-empty string', 'invalid_request');
+  }
+
+  // Per-user sliding window burst limit (free: 40/min, pro: 120/min)
+  const now = Date.now();
+  const limit = plan === 'pro' ? 120 : 40;
+  const prev = (_imageBurstMap.get(figmaUserId) || []).filter(ts => now - ts < IMAGE_BURST_WINDOW_MS);
+  if (prev.length >= limit) {
+    res.status(429).json({
+      success: false,
+      error: 'rate_limit_exceeded',
+      message: 'Too many image requests in one minute. Please wait a moment.',
+    });
+    return;
+  }
+  prev.push(now);
+  _imageBurstMap.set(figmaUserId, prev);
+
+  try {
+    const img = await generateAiImage({ prompt, width, height, context });
+    res.status(200).json({
+      success: true,
+      dataUrl: img.dataUrl,
+      base64: img.base64,
+      contentType: img.contentType,
+      model: img.model,
+      aspectRatio: img.aspectRatio,
+      cached: img.cached,
+    });
+  } catch (err: unknown) {
+    const errMsg = err instanceof Error ? err.message : String(err);
+    logger.warn(`[ai.controller] Image generation failed: ${errMsg}`);
+    throw new BadGatewayError(errMsg, 'image_generation_failed');
+  }
 }

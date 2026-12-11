@@ -191,7 +191,7 @@
 
 import { Router, Request, Response, NextFunction } from 'express';
 import { authMiddleware } from '../../middleware/auth.middleware';
-import { startGenerationHandler } from './ai.controller';
+import { startGenerationHandler, generateImageHandler } from './ai.controller';
 import {
   checkGenerationHandler,
   refundGenerationHandler,
@@ -217,6 +217,17 @@ router.post(
   aiBudgetMiddleware,
   (req: Request, res: Response, next: NextFunction) => {
     startGenerationHandler(req, res).catch(next);
+  }
+);
+
+// ── POST /image/generate ──────────────────────────────────────────────────────
+// Generates a domain-matched AI image from alt/prompt via OpenRouter.
+
+router.post(
+  '/image/generate',
+  authMiddleware,
+  (req: Request, res: Response, next: NextFunction) => {
+    generateImageHandler(req, res).catch(next);
   }
 );
 

@@ -1,7 +1,7 @@
 // ─── __tests__/ai.routes.test.ts ──────────────────────────────────────────────
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { startGenerationHandler } from '../modules/ai/ai.controller';
+import { startGenerationHandler, generateImageHandler } from '../modules/ai/ai.controller';
 import { ForbiddenError, BadRequestError } from '../utils/errors';
 import { PlanState } from '../modules/users/user.types';
 
@@ -246,6 +246,29 @@ describe('AI Controller & Wireframe Generation Route Logic', () => {
       await assert.rejects(
         async () => {
           await startGenerationHandler(req, res);
+        },
+        (err: any) => {
+          assert.ok(err instanceof BadRequestError);
+          assert.strictEqual(err.errorCode, 'invalid_request');
+          assert.strictEqual(err.statusCode, 400);
+          return true;
+        }
+      );
+    });
+  });
+
+  describe('POST /api/features/image/generate', () => {
+    it('throws BadRequestError (400) when prompt is empty', async () => {
+      const req: any = {
+        body: { prompt: '   ', width: 200, height: 180 },
+        planState: { plan: 'free', isActive: true, credits: 3, topup_credits: 0 },
+        figmaUserId: 'usr_img_empty',
+      };
+      const { res } = createMockResponse();
+
+      await assert.rejects(
+        async () => {
+          await generateImageHandler(req, res);
         },
         (err: any) => {
           assert.ok(err instanceof BadRequestError);
