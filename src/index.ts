@@ -187,7 +187,8 @@ import subscriptionRoutes from './modules/subscriptions/subscription.routes';
 import paymentRoutes      from './modules/payments/payment.routes';
 import aiRoutes           from './modules/ai/ai.routes';
 import webhookRoutes      from './modules/webhooks/webhook.routes';
-import feedbackRoutes     from './modules/feedback/feedback.routes';
+// DEFERRED_FEEDBACK_API: import feedbackRoutes     from './modules/feedback/feedback.routes';
+import referralRoutes     from './modules/referrals/referral.routes';
 import { errorHandler }   from './middleware/error.middleware';
 import { NotFoundError }  from './utils/errors';
 import { requestIdStore } from './utils/logger';
@@ -308,7 +309,8 @@ app.use('/api/auth',         authRoutes);           // Session handshake & authe
 app.use('/api/subscription', subscriptionRoutes);  // Trigger A
 app.use('/api/features',     aiRoutes);             // Trigger B
 app.use('/api/checkout',     paymentRoutes);        // Trigger C + D
-app.use('/api/feedback',     feedbackRoutes);       // User Feedback Module
+// DEFERRED_FEEDBACK_API: app.use('/api/feedback',     feedbackRoutes);       // User Feedback Module
+app.use('/api/referral',     referralRoutes);       // Referral Code & Invite Rewards
 app.use('/webhooks',         webhookRoutes);        // Dodo payment webhook
 
 // Health check

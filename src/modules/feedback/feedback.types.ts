@@ -11,6 +11,7 @@
 //   • FeedbackDoc: MongoDB persistence schema for "feedbacks" collection
 //   • FeedbackSubmitRequest: Client payload structure for POST /api/feedback/submit
 
+/* DEFERRED_FEEDBACK_API: Commented out for later iteration
 import { ObjectId } from 'mongodb';
 
 export type FeedbackCategory =
@@ -52,3 +53,5 @@ export interface FeedbackSubmitRequest {
   context?: FeedbackContext;
   pluginVersion?: string;
 }
+*/
+export {};

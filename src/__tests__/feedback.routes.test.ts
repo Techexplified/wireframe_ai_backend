@@ -1,3 +1,4 @@
+/* DEFERRED_FEEDBACK_API: Feedback unit tests commented out while feedback module is deferred
 // ─── __tests__/feedback.routes.test.ts ───────────────────────────────────────
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -107,3 +108,4 @@ describe('Feedback Controller Logic', () => {
     });
   });
 });
+*/

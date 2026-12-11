@@ -26,7 +26,7 @@ export {
   getCheckoutRateLimitsCollection,
   getDailyQuotasCollection,
   getCreditReservationsCollection,  // Fix CREDIT-C-01: new reservation collection
-  getFeedbacksCollection,
+  // DEFERRED_FEEDBACK_API: getFeedbacksCollection,
   getIpRateLimitsCollection,
 } from './db.connect';
 
@@ -40,6 +40,6 @@ export type {
   CheckoutRateLimitDoc,
   DailyQuotaDoc,
   CreditReservationDoc,             // Fix CREDIT-C-01: new type
-  FeedbackDoc,
+  // DEFERRED_FEEDBACK_API: FeedbackDoc,
   IpRateLimitDoc,
 } from './user.model';

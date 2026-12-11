@@ -78,6 +78,11 @@ export interface UserDoc {
   subscription_cancelled?: boolean;       // True if user cancelled (but grace period may still be active)
                                           //   Even if cancelled, can still use credits until subscription_ends_at
   
+  // ─ REFERRALS ─────────────────────────────────────────────────────────────────
+  referral_code?: string;                 // Unique shareable code (e.g. "WF-8K4P2M")
+  referred_by?: string | null;            // figmaUserId of referrer (enforces one-time claim)
+  referral_count?: number;                // Total successful referrals credited
+
   // ─ PAYMENT TRACKING ────────────────────────────────────────────────────────
   last_payment_attempt?: PaymentAttemptInfo | null; // Last checkout attempt result
                                           //   Used for error messages & debugging
@@ -351,6 +356,7 @@ export interface DailyQuotaDoc {
 //   • By sentiment: rating + category (group for analytics)
 //
 
+/* DEFERRED_FEEDBACK_API: Commented out for later iteration
 export interface FeedbackDoc {
   figmaUserId:   string;                  // User who submitted feedback
   userName?:     string;                  // Display name (optional, from Figma profile)
@@ -379,6 +385,7 @@ export interface FeedbackDoc {
   createdAt:     Date;                    // When feedback was submitted (UTC)
   updatedAt:     Date;                    // Last status update (UTC)
 }
+*/
 
 // ═════════════════════════════════════════════════════════════════════════════════
 // ─── IP Rate Limits collection ───────────────────────────────────────────────────

@@ -25,7 +25,7 @@ import {
   RateLimitDoc,
   DailyQuotaDoc,
   CreditReservationDoc,
-  FeedbackDoc,
+  // DEFERRED_FEEDBACK_API: FeedbackDoc,
   CheckoutRateLimitDoc,
   IpRateLimitDoc,
 } from './user.model';
@@ -188,6 +188,12 @@ async function ensureIndexes(db: Db): Promise<void> {
   await safeCreateIndex(
     db.collection('users'),
     { firebaseUid: 1 },
+    { unique: true, sparse: true, background: true }
+  );
+
+  await safeCreateIndex(
+    db.collection('users'),
+    { referral_code: 1 },
     { unique: true, sparse: true, background: true }
   );
 
@@ -499,10 +505,12 @@ export async function getCreditReservationsCollection(): Promise<Collection<Cred
   return db.collection<CreditReservationDoc>('credit_reservations');
 }
 
+/* DEFERRED_FEEDBACK_API: Commented out for later iteration
 export async function getFeedbacksCollection(): Promise<Collection<FeedbackDoc>> {
   const db = await connectToDatabase();
   return db.collection<FeedbackDoc>('feedbacks');
 }
+*/
 
 export async function getIpRateLimitsCollection(): Promise<Collection<IpRateLimitDoc>> {
   const db = await connectToDatabase();

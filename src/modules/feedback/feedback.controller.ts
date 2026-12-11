@@ -286,6 +286,7 @@
 //   7. A/B testing: which UI change increases satisfaction?
 //
 
+/* DEFERRED_FEEDBACK_API: Commented out for later iteration
 import { Request, Response } from 'express';
 import { getFeedbacksCollection } from '../../config/database';
 import { FeedbackCategory, FeedbackDoc, FeedbackSubmitRequest } from './feedback.types';
@@ -400,3 +401,5 @@ export async function getFeedbackSummaryHandler(
     recent: recentFeedbacks,
   });
 }
+*/
+export {};
